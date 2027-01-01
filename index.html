@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Atividades</title>
+  <meta name="description" content="Atividades do GS: anotar, triar e fazer.">
+  <meta name="theme-color" content="#1f6f5c" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11201c" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <h1>Atividades</h1>
+    <button id="btSync" class="sync" type="button" title="Sincronizar agora">
+      <span class="ponto" aria-hidden="true"></span><span id="txtSync">—</span>
+    </button>
+    <button id="btConfig" class="icone-bt" type="button" title="Configuração" aria-label="Configuração">⚙</button>
+  </header>
+
+  <form id="captura" class="captura" autocomplete="off">
+    <input id="inCaptura" type="text" maxlength="500" placeholder="Anotar… (Enter)" aria-label="Nova tarefa" enterkeyhint="done">
+    <button type="submit" aria-label="Adicionar">+</button>
+  </form>
+
+  <div class="filtros" role="toolbar" aria-label="Filtros">
+    <div class="grupo" data-filtro="area">
+      <button type="button" data-v="" class="on">Todas</button>
+      <button type="button" data-v="empresa">Empresa</button>
+      <button type="button" data-v="pessoal">Pessoal</button>
+      <button type="button" data-v="estudos">Estudos</button>
+    </div>
+    <div class="grupo" data-filtro="local">
+      <button type="button" data-v="" class="on">Qualquer lugar</button>
+      <button type="button" data-v="casa">Casa</button>
+      <button type="button" data-v="escritorio">Escritório</button>
+    </div>
+  </div>
+
+  <main id="vista" aria-live="polite"></main>
+
+  <nav class="abas" aria-label="Seções">
+    <button type="button" data-aba="triagem">Triagem<span class="cont" id="cTriagem"></span></button>
+    <button type="button" data-aba="agora">Agora<span class="cont" id="cAgora"></span></button>
+    <button type="button" data-aba="semana">Semana<span class="cont" id="cSemana"></span></button>
+    <button type="button" data-aba="mais">Mais<span class="cont" id="cMais"></span></button>
+  </nav>
+
+  <div id="aviso" class="aviso" role="status" hidden>
+    <span id="avisoTxt"></span>
+    <button id="avisoBt" type="button" hidden></button>
+  </div>
+
+  <dialog id="dlgItem" class="dlg">
+    <form method="dialog" id="fItem">
+      <label>Título<textarea name="titulo" rows="2" maxlength="500" required></textarea></label>
+      <div class="linha">
+        <label>Área
+          <select name="area"><option value="empresa">Empresa</option><option value="pessoal">Pessoal</option><option value="estudos">Estudos</option></select>
+        </label>
+        <label>Onde
+          <select name="local"><option value="qualquer">Qualquer lugar</option><option value="casa">Casa</option><option value="escritorio">Escritório</option></select>
+        </label>
+      </div>
+      <div class="linha">
+        <label>Prazo real <small>(só se for externo)</small><input type="date" name="prazo"></label>
+        <label class="check"><input type="checkbox" name="precisa_ok"> Precisa do meu ok</label>
+      </div>
+      <label>Nota<textarea name="nota" rows="3" maxlength="5000"></textarea></label>
+      <p class="rotulo">Mover para</p>
+      <div class="baldes" id="dlgBaldes"></div>
+      <div class="acoes">
+        <button type="button" id="dlgSoltar" class="bt-perigo">Soltar</button>
+        <button type="button" id="dlgConcluir" class="bt-ok">Concluir</button>
+        <span class="espaco"></span>
+        <button value="cancelar" type="submit" class="bt-leve" formnovalidate>Cancelar</button>
+        <button value="salvar" type="submit" class="bt-pri" id="dlgSalvar">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgSoltar2" class="dlg">
+    <form method="dialog">
+      <p><strong>Soltar esta tarefa?</strong> Ela sai da lista. Não fazer também é uma decisão.</p>
+      <label>Por quê? <small>(opcional)</small><input name="motivo" maxlength="300" placeholder="ex.: perdeu o sentido"></label>
+      <div class="acoes">
+        <span class="espaco"></span>
+        <button value="cancelar" class="bt-leve">Voltar</button>
+        <button value="soltar" class="bt-perigo">Soltar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgConfig" class="dlg">
+    <form method="dialog" id="fConfig">
+      <h2>Ligar à planilha</h2>
+      <p class="fraco">A URL do App da Web (termina em <code>/exec</code>) e o token do menu 🗂️ Atividades → Mostrar token.
+        Ficam guardados só neste aparelho.</p>
+      <label>URL<input name="url" type="url" inputmode="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label>Token<input name="token" type="password" required autocomplete="off"></label>
+      <p id="cfgMsg" class="fraco" role="status"></p>
+      <div class="acoes">
+        <button type="button" id="cfgEsquecer" class="bt-leve">Esquecer neste aparelho</button>
+        <span class="espaco"></span>
+        <button value="cancelar" class="bt-leve" id="cfgCancelar" formnovalidate>Fechar</button>
+        <button type="button" id="cfgTestar" class="bt-pri">Testar e salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="nucleo.js"></script>
+  <script src="loja.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
