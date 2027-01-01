@@ -5,7 +5,7 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.1.0";
+const ATIV_VERSAO = "0.2.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
@@ -21,10 +21,13 @@ const CAMPOS = [
   "id", "titulo", "area", "balde", "estado", "prazo", "local", "precisa_ok",
   "nota", "origem", "ref", "criado_em", "atualizado_em", "balde_desde",
   "concluido_em", "motivo", "escorregou",
+  "owner", "sub", "ordem",                       // 0.2.0
 ];
 
 // Campos que o app pode mandar em "criar" e "atualizar".
-const EDITAVEIS = ["titulo", "area", "balde", "prazo", "local", "precisa_ok", "nota", "ref"];
+// "titulo" guarda a DESCRIÇÃO da tarefa (o nome da coluna ficou da 0.1).
+const EDITAVEIS = ["titulo", "area", "balde", "prazo", "local", "precisa_ok", "nota", "ref", "owner", "sub", "ordem"];
+const MAX_OWNER = 80;
 
 // ── erros com código (o app decide o que mostrar por ele) ─────────
 function erroAtiv(codigo, mensagem) {
@@ -80,11 +83,29 @@ function boolCelula(v) {
   return t === "TRUE" || t === "S" || t === "SIM" || t === "1";
 }
 
+function limparNome(v) { return textoCelula(v).replace(/\s+/g, " "); }
+function chaveNome(v) { return limparNome(v).toLowerCase(); }
+function numeroOuNulo(v) {
+  if (v === null || v === undefined || textoCelula(v) === "") return null;
+  const n = typeof v === "number" ? v : Number(textoCelula(v).replace(",", "."));
+  return isFinite(n) ? n : null;
+}
+
+// Posição na hierarquia do grupo. Sem ordem (itens da 0.1): pela criação.
+function ordemEfetiva(item) {
+  if (item.ordem !== null && item.ordem !== undefined && item.ordem !== "") return Number(item.ordem);
+  const t = Date.parse(item.criado_em);
+  return isFinite(t) ? t / 1000 : 0;
+}
+
 function normalizarItem(bruto) {
   const it = {};
   CAMPOS.forEach(c => { it[c] = textoCelula(bruto[c]); });
   it.precisa_ok = boolCelula(bruto.precisa_ok);
   it.escorregou = Number(it.escorregou) || 0;
+  it.owner = limparNome(it.owner);
+  it.sub = limparNome(it.sub);
+  it.ordem = numeroOuNulo(bruto.ordem);
   if (!it.estado) it.estado = "aberto";
   if (!it.balde) it.balde = "entrada";
   if (!it.local) it.local = "qualquer";
@@ -101,9 +122,20 @@ function validarCampos(campos, parcial) {
 
   if (!parcial || "titulo" in campos) {
     const t = textoCelula(campos.titulo);
-    if (!t) throw erroAtiv("titulo_vazio", "A tarefa precisa de um título.");
-    if (t.length > 500) throw erroAtiv("titulo_longo", "Título com mais de 500 caracteres.");
+    if (t.length > 5000) throw erroAtiv("descricao_longa", "Descrição com mais de 5000 caracteres.");
     out.titulo = t;
+  }
+  ["owner", "sub"].forEach(c => {
+    if (!parcial || c in campos) {
+      const v = limparNome(campos[c]);
+      if (v.length > MAX_OWNER) throw erroAtiv("nome_longo", c + " com mais de " + MAX_OWNER + " caracteres.");
+      out[c] = v;
+    }
+  });
+  if ("ordem" in campos) {
+    const o = numeroOuNulo(campos.ordem);
+    if (o === null && textoCelula(campos.ordem) !== "") throw erroAtiv("valor_invalido", "ordem inválida.");
+    out.ordem = o;
   }
   const escolha = (campo, lista, padrao) => {
     if (!(campo in campos)) { if (!parcial) out[campo] = padrao; return; }
@@ -169,6 +201,7 @@ function checarLimiteAgora(estado, idIgnorar, forcar) {
 function motivoTriagem(item, hojeISO) {
   if (item.estado !== "aberto") return "";
   if (item.balde === "entrada") return "nova";
+  if (!item.owner) return "sem_owner";
   const desde = ehDataISO(item.balde_desde) ? item.balde_desde : "";
   if (item.balde === "agora" && (!desde || desde < hojeISO)) return "ficou_de_ontem";
   if (item.balde === "semana" && (!desde || segundaDaSemana(desde) < segundaDaSemana(hojeISO))) {
@@ -193,11 +226,41 @@ function vista(item, hojeISO) {
   delete v._linha;
   v.triagem = motivoTriagem(item, hojeISO);
   v.status_prazo = statusPrazo(item, hojeISO);
+  v.ordem_efetiva = ordemEfetiva(item);
   return v;
 }
 
 // ── operações ─────────────────────────────────────────────────────
 // ctx = { agora: Date, gerarId: () => string }
+// Mesma grafia para o mesmo owner (e a mesma sub dentro dele).
+function canonizar(estado, campos, idIgnorar, ownerAtual) {
+  if (campos.owner) {
+    const k = chaveNome(campos.owner);
+    const ja = estado.itens.find(i => i.id !== idIgnorar && i.owner && chaveNome(i.owner) === k);
+    if (ja) campos.owner = ja.owner;
+  }
+  const owner = "owner" in campos ? campos.owner : ownerAtual;
+  if (campos.sub && owner) {
+    const k = chaveNome(campos.sub), ko = chaveNome(owner);
+    const ja = estado.itens.find(i => i.id !== idIgnorar && i.sub && chaveNome(i.owner) === ko && chaveNome(i.sub) === k);
+    if (ja) campos.sub = ja.sub;
+  }
+}
+
+function checarVazio(item) {
+  if (!item.owner && !textoCelula(item.titulo)) {
+    throw erroAtiv("vazio", "A tarefa precisa de um owner ou de uma descrição.");
+  }
+}
+
+function fimDoBalde(estado, balde, idIgnorar) {
+  let max = 0;
+  estado.itens.forEach(i => {
+    if (i.id !== idIgnorar && i.estado === "aberto" && i.balde === balde) max = Math.max(max, ordemEfetiva(i));
+  });
+  return Math.floor(max) + 1;
+}
+
 function idValido(id) { return /^[A-Za-z0-9_-]{8,64}$/.test(id); }
 
 function criar(estado, dados, ctx, opts) {
@@ -217,6 +280,9 @@ function criar(estado, dados, ctx, opts) {
     id = ctx.gerarId();
   }
   if (campos.balde === "agora") checarLimiteAgora(estado, null, opts.forcar);
+  canonizar(estado, campos, null, "");
+  if (campos.ordem === undefined || campos.ordem === null) campos.ordem = fimDoBalde(estado, campos.balde, null);
+  checarVazio(campos);
 
   const ts = ctx.agora.toISOString();
   const item = normalizarItem(Object.assign({}, campos, {
@@ -238,6 +304,7 @@ function atualizar(estado, id, campos, ctx, opts) {
   }
   const limpos = validarCampos(campos, true);
   const hoje = dataISO(ctx.agora);
+  canonizar(estado, limpos, id, item.owner);
 
   if ("balde" in limpos) {
     if (item.estado !== "aberto") throw erroAtiv("item_fechado", "Reabra o item antes de mudar o balde.");
@@ -245,7 +312,9 @@ function atualizar(estado, id, campos, ctx, opts) {
     const motivo = motivoTriagem(item, hoje);
     if (motivo === "ficou_de_ontem" || motivo === "ficou_da_semana") item.escorregou += 1;
     item.balde_desde = hoje;   // "continua hoje" também zera o relógio
+    if (limpos.balde !== item.balde && !("ordem" in limpos)) limpos.ordem = fimDoBalde(estado, limpos.balde, id);
   }
+  checarVazio(Object.assign({}, item, limpos));
   Object.assign(item, limpos);
   item.atualizado_em = ctx.agora.toISOString();
   estado.alterados.add(id);
@@ -271,6 +340,7 @@ function reabrir(estado, id, ctx) {
   const item = acharItem(estado, id);
   if (item.estado === "aberto") throw erroAtiv("item_aberto", "Item já está aberto.");
   item.estado = "aberto";
+  item.ordem = fimDoBalde(estado, "entrada", id);
   item.balde = "entrada";
   item.balde_desde = dataISO(ctx.agora);
   item.concluido_em = "";
@@ -286,11 +356,49 @@ function listar(estado, ctx, opts) {
     .filter(i => opts.incluir_fechados || i.estado === "aberto")
     .map(i => vista(i, hoje));
   return {
+    versao: ATIV_VERSAO,
     hoje,
     limite_agora: LIMITE_AGORA,
     itens,
     em_triagem: itens.filter(i => i.triagem).length,
+    owners: listarOwners(estado.itens),
   };
+}
+
+// Owners já usados (inclusive em tarefas fechadas), com as subs e quantas abertas.
+function listarOwners(itens) {
+  const mapa = {};
+  itens.forEach(i => {
+    if (!i.owner) return;
+    const k = chaveNome(i.owner);
+    const o = mapa[k] || (mapa[k] = { owner: i.owner, subs: {}, abertos: 0 });
+    if (i.estado === "aberto") o.abertos += 1;
+    if (i.sub) o.subs[chaveNome(i.sub)] = i.sub;
+  });
+  const cmp = (a, b) => a.localeCompare(b, "pt-BR", { numeric: true });
+  return Object.keys(mapa).map(k => ({
+    owner: mapa[k].owner,
+    abertos: mapa[k].abertos,
+    subs: Object.keys(mapa[k].subs).map(s => mapa[k].subs[s]).sort(cmp),
+  })).sort((a, b) => b.abertos - a.abertos || cmp(a.owner, b.owner));
+}
+
+// Texto rápido → {owner, sub, descricao}.  "1480 / 4º pav: conferir furos"
+// Só lê o prefixo se tiver até 40 caracteres, sem quebra de linha, e não for hora ("14:30") nem URL.
+function lerCaptura(texto) {
+  const t = textoCelula(texto);
+  const nada = { owner: "", sub: "", descricao: t };
+  const i = t.indexOf(":");
+  if (i <= 0 || i > 40) return nada;
+  const pre = t.slice(0, i), pos = t.slice(i + 1);
+  if (/\n/.test(pre)) return nada;
+  if (pos.charAt(0) === "/") return nada;                       // http://
+  if (/\d$/.test(pre) && /^\d/.test(pos)) return nada;          // 14:30
+  const j = pre.indexOf("/");
+  const owner = limparNome(j >= 0 ? pre.slice(0, j) : pre);
+  const sub = j >= 0 ? limparNome(pre.slice(j + 1)) : "";
+  if (!owner) return nada;
+  return { owner, sub, descricao: pos.trim() };
 }
 
 // Uma operação vinda do app. Nunca lança: devolve {ok, ...}.
@@ -329,5 +437,6 @@ if (typeof module !== "undefined") {
     dataISO, ehDataISO, diasEntre, segundaDaSemana,
     normalizarItem, validarCampos, novoEstado,
     motivoTriagem, statusPrazo, listar, aplicarOp, processarLote,
+    ordemEfetiva, lerCaptura, listarOwners, chaveNome,
   };
 }

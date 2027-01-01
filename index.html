@@ -22,9 +22,10 @@
   </header>
 
   <form id="captura" class="captura" autocomplete="off">
-    <input id="inCaptura" type="text" maxlength="500" placeholder="Anotar… (Enter)" aria-label="Nova tarefa" enterkeyhint="done">
+    <input id="inCaptura" type="text" maxlength="5000" placeholder="Anotar… ex.: 1480 / 4º pav: conferir furos" aria-label="Nova tarefa" enterkeyhint="done">
     <button type="submit" aria-label="Adicionar">+</button>
   </form>
+  <button type="button" id="prevCaptura" class="previa" hidden></button>
 
   <div class="filtros" role="toolbar" aria-label="Filtros">
     <div class="grupo" data-filtro="area">
@@ -38,7 +39,9 @@
       <button type="button" data-v="casa">Casa</button>
       <button type="button" data-v="escritorio">Escritório</button>
     </div>
+    <select id="selOwner" class="sel-owner" aria-label="Filtrar por owner"><option value="">Todos os owners</option></select>
   </div>
+  <datalist id="dlOwners"></datalist>
 
   <main id="vista" aria-live="polite"></main>
 
@@ -47,6 +50,7 @@
     <button type="button" data-aba="agora">Agora<span class="cont" id="cAgora"></span></button>
     <button type="button" data-aba="semana">Semana<span class="cont" id="cSemana"></span></button>
     <button type="button" data-aba="mais">Mais<span class="cont" id="cMais"></span></button>
+    <button type="button" data-aba="quadro">Quadro<span class="cont" id="cQuadro"></span></button>
   </nav>
 
   <div id="aviso" class="aviso" role="status" hidden>
@@ -56,7 +60,12 @@
 
   <dialog id="dlgItem" class="dlg">
     <form method="dialog" id="fItem">
-      <label>Título<textarea name="titulo" rows="2" maxlength="500" required></textarea></label>
+      <div class="linha">
+        <label>Owner <small>(cliente, obra)</small><input name="owner" list="dlOwners" maxlength="80" required autocomplete="off"></label>
+        <label>Sub <small>(pavimento, grupo)</small><input name="sub" list="dlSubs" maxlength="80" autocomplete="off"></label>
+        <datalist id="dlSubs"></datalist>
+      </div>
+      <label>Descrição<textarea name="titulo" rows="5" maxlength="5000" placeholder="o que fazer, nuances, lembretes"></textarea></label>
       <div class="linha">
         <label>Área
           <select name="area"><option value="empresa">Empresa</option><option value="pessoal">Pessoal</option><option value="estudos">Estudos</option></select>
@@ -69,9 +78,12 @@
         <label>Prazo real <small>(só se for externo)</small><input type="date" name="prazo"></label>
         <label class="check"><input type="checkbox" name="precisa_ok"> Precisa do meu ok</label>
       </div>
-      <label>Nota<textarea name="nota" rows="3" maxlength="5000"></textarea></label>
       <p class="rotulo">Mover para</p>
       <div class="baldes" id="dlgBaldes"></div>
+      <div class="posicao">
+        <button type="button" id="dlgTopo" class="bt-contorno">↑ Para o topo</button>
+        <button type="button" id="dlgFim" class="bt-contorno">↓ Para o fim</button>
+      </div>
       <div class="acoes">
         <button type="button" id="dlgSoltar" class="bt-perigo">Soltar</button>
         <button type="button" id="dlgConcluir" class="bt-ok">Concluir</button>

@@ -10,6 +10,14 @@
   const N = (typeof module !== "undefined" && module.exports) ? require("./nucleo.js") : raiz;
 
   const CHAVE = "gs_atividades_v1";
+  const VERSAO_MINIMA = "0.2.0";   // servidor precisa aceitar owner/sub/ordem
+
+  function versaoOk(v) {
+    if (!v) return false;
+    const a = String(v).split(/[.-]/).map(Number), b = VERSAO_MINIMA.split(".").map(Number);
+    for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; }
+    return true;
+  }
 
   function novoId() {
     if (raiz.crypto && raiz.crypto.randomUUID) return raiz.crypto.randomUUID();
@@ -24,7 +32,9 @@
     const relogio = opts.relogio || (() => new Date());
     const avisar = opts.aoMudar || (() => {});
 
-    let d = { config: { url: "", token: "" }, itens: [], fila: [], ultimaSync: "", erroSync: "" };
+    const vazio = () => ({ config: { url: "", token: "" }, itens: [], fila: [], ultimaSync: "", erroSync: "",
+      versaoServidor: "", owners: [] });
+    let d = vazio();
     try {
       const salvo = arm.ler(CHAVE);
       if (salvo) d = Object.assign(d, JSON.parse(salvo));
@@ -73,7 +83,14 @@
       sincronizando = (async () => {
         const rejeitadas = [];
         try {
-          if (d.fila.length) {
+          let l = null;
+          if (!versaoOk(d.versaoServidor)) {            // versão do servidor ainda desconhecida ou antiga
+            l = await chamar({ acao: "listar" });
+            if (!l.ok) throw Object.assign(new Error(l.erro && l.erro.mensagem), { codigo: l.erro && l.erro.codigo });
+            d.versaoServidor = l.versao || "0.1.0";
+          }
+          if (d.fila.length && versaoOk(d.versaoServidor)) {
+            l = null;
             const enviadas = d.fila.slice(0, 200);
             const r = await chamar({ acao: "lote", ops: enviadas });
             if (!r.ok) throw Object.assign(new Error(r.erro && r.erro.mensagem), { codigo: r.erro && r.erro.codigo });
@@ -86,13 +103,23 @@
             const ids = new Set(enviadas.map(o => o.op_id));
             d.fila = d.fila.filter(o => !ids.has(o.op_id));   // ok ou recusada pelo servidor: sai da fila
           }
-          const l = await chamar({ acao: "listar" });
-          if (!l.ok) throw Object.assign(new Error(l.erro && l.erro.mensagem), { codigo: l.erro && l.erro.codigo });
+          if (!l) {
+            l = await chamar({ acao: "listar" });
+            if (!l.ok) throw Object.assign(new Error(l.erro && l.erro.mensagem), { codigo: l.erro && l.erro.codigo });
+          }
+          d.versaoServidor = l.versao || "0.1.0";
+          d.owners = l.owners || [];
           // o que entrou na fila durante a chamada é reaplicado por cima da lista nova
           const est = N.novoEstado(l.itens);
           d.fila.forEach(op => N.aplicarOp(est, op, ctx()));
           d.itens = est.itens;
           d.ultimaSync = relogio().toISOString();
+          if (!versaoOk(d.versaoServidor)) {
+            d.erroSync = "Atualize o Apps Script (servidor " + d.versaoServidor + ", o app precisa da " + VERSAO_MINIMA +
+              "). As alterações ficam guardadas.";
+            gravar();
+            return { ok: false, motivo: "servidor_antigo", mensagem: d.erroSync, rejeitadas };
+          }
           d.erroSync = "";
           gravar();
           return { ok: true, rejeitadas };
@@ -125,14 +152,32 @@
       return N.listar(estadoLocal(), ctx());
     }
 
+    // owners do servidor (inclui os de tarefas fechadas) + os da cópia local
+    function owners() {
+      const locais = N.listarOwners(d.itens);
+      const mapa = {};
+      (d.owners || []).forEach(o => { mapa[N.chaveNome(o.owner)] = { owner: o.owner, subs: o.subs.slice(), abertos: 0 }; });
+      locais.forEach(o => {
+        const k = N.chaveNome(o.owner);
+        const m = mapa[k] || (mapa[k] = { owner: o.owner, subs: [], abertos: 0 });
+        m.abertos = o.abertos;
+        o.subs.forEach(s => { if (!m.subs.some(x => N.chaveNome(x) === N.chaveNome(s))) m.subs.push(s); });
+      });
+      const cmp = (a, b) => a.localeCompare(b, "pt-BR", { numeric: true });
+      return Object.keys(mapa).map(k => mapa[k])
+        .map(o => Object.assign(o, { subs: o.subs.sort(cmp) }))
+        .sort((a, b) => b.abertos - a.abertos || cmp(a.owner, b.owner));
+    }
+
     return {
-      executar, sincronizar, testarConfig, configurar, vista,
+      executar, sincronizar, testarConfig, configurar, vista, owners,
       get config() { return Object.assign({}, d.config); },
       get pendentes() { return d.fila.length; },
       get ultimaSync() { return d.ultimaSync; },
       get erroSync() { return d.erroSync; },
       get configurado() { return !!(d.config.url && d.config.token); },
-      esquecer() { d = { config: { url: "", token: "" }, itens: [], fila: [], ultimaSync: "", erroSync: "" }; gravar(); },
+      get versaoServidor() { return d.versaoServidor; },
+      esquecer() { d = vazio(); gravar(); },
     };
   }
 
@@ -146,7 +191,7 @@
     return resp.json();
   }
 
-  const api = { criarLoja, httpNavegador, CHAVE };
+  const api = { criarLoja, httpNavegador, CHAVE, versaoOk, VERSAO_MINIMA };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.Loja = api;
 })(typeof self !== "undefined" ? self : globalThis);
