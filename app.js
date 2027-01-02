@@ -1029,6 +1029,10 @@
     f.url.value = c.url; f.token.value = c.token;
     $("#cfgMsg").textContent = loja.erroSync ? "Último erro: " + loja.erroSync : "";
     $("#cfgPonte").textContent = loja.ponte ? textoPonte() : "";
+    const tg = loja.telegram;
+    $("#cfgTelegram").textContent = !tg ? "" : tg.ligado
+      ? "Telegram: ligado. Mensagem ao bot vira tarefa na triagem; resumo todo dia às " + tg.hora + "h."
+      : "Telegram: desligado (na planilha: 🗂️ Atividades → Configurar Telegram).";
     esquecerArmado = false;
     $("#dlgConfig").showModal();
   }

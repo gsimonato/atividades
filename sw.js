@@ -1,7 +1,7 @@
 // Service worker: guarda a casca do app para abrir sem internet.
 // Os pedidos à API (script.google.com) não passam por aqui.
 // Ao mudar qualquer arquivo do app, suba VERSAO (o publicar.py faz isso sozinho).
-const VERSAO = "0.6.0-202701020930";
+const VERSAO = "0.7.0-202701020950";
 const CACHE = "gs-atividades-" + VERSAO;
 const ARQUIVOS = [
   "./", "index.html", "estilo.css", "app.js", "loja.js", "nucleo.js",

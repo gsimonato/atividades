@@ -5,7 +5,7 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.6.0";
+const ATIV_VERSAO = "0.7.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
@@ -591,6 +591,84 @@ function lerCaptura(texto) {
   return { owner, sub, descricao: pos.trim() };
 }
 
+// ── Telegram (0.7.0): resumo da manhã e captura por mensagem ──────
+const DIAS_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+function ddmm(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
+
+function nomeItem(i) {
+  const t = textoCelula(i.titulo).split("\n")[0];
+  const cab = i.owner ? i.owner + (i.sub ? " › " + i.sub : "") : "";
+  const desc = t.length > 60 ? t.slice(0, 59) + "…" : t;
+  return cab ? cab + (desc ? ": " + desc : "") : desc;
+}
+
+// Texto do resumo (Telegram, sem formatação): prazos reais até 7 dias, Agora, triagem, o que espera o gerente.
+function resumoManha(estado, ctx) {
+  const hoje = dataISO(ctx.agora);
+  const abertos = estado.itens.filter(i => i.estado === "aberto");
+  const dow = new Date(diaUTC(hoje)).getUTCDay();
+  const linhas = ["Bom dia! " + DIAS_SEMANA[dow] + " " + ddmm(hoje)];
+
+  const comPrazo = abertos.filter(i => ehDataISO(i.prazo) && diasEntre(hoje, i.prazo) <= 7)
+    .sort((a, b) => (a.prazo < b.prazo ? -1 : a.prazo > b.prazo ? 1 : 0));
+  if (comPrazo.length) {
+    linhas.push("", "PRAZOS");
+    comPrazo.forEach(i => {
+      const d = diasEntre(hoje, i.prazo);
+      const marca = d < 0 ? "🔴 atrasado (" + ddmm(i.prazo) + ")" : d === 0 ? "🟠 hoje" :
+        d <= DIAS_EM_BREVE ? "🟡 " + DIAS_SEMANA[new Date(diaUTC(i.prazo)).getUTCDay()] + " " + ddmm(i.prazo) :
+        "⚪ " + ddmm(i.prazo);
+      linhas.push(marca + " · " + nomeItem(i));
+    });
+  }
+
+  const agora = abertos.filter(i => i.balde === "agora").sort((a, b) => ordemEfetiva(a) - ordemEfetiva(b));
+  linhas.push("", "AGORA (" + agora.length + "/" + LIMITE_AGORA + ")");
+  if (agora.length) agora.forEach(i => linhas.push("• " + nomeItem(i)));
+  else linhas.push("(vazio: escolha até " + LIMITE_AGORA + " na Esta semana)");
+
+  const triagem = abertos.filter(i => motivoTriagem(i, hoje)).length;
+  const semana = abertos.filter(i => i.balde === "semana").length;
+  linhas.push("", "Triagem: " + (triagem ? triagem + " esperando" : "em dia") + " · Esta semana: " + semana);
+
+  const pend = respostasPendentes(estado).map(i => "Nº " + i.ref);
+  if (pend.length) linhas.push("Falta o \"respondi\" ao gerente: " + pend.join(", "));
+  if (abertos.some(i => i.id === "semana-" + segundaDaSemana(hoje))) linhas.push("Hoje tem o \"como estamos?\" com o gerente.");
+
+  const txt = linhas.join("\n");
+  return txt.length > 3900 ? txt.slice(0, 3899) + "…" : txt;
+}
+
+const AJUDA_TELEGRAM = "Mande o texto e ele vira tarefa na triagem.\n" +
+  "• \"1480 / 4º pav: conferir furos\" → owner 1480, sub 4º pav\n" +
+  "• \"GERENTE: ver a licença\" → pedido ao gerente\n" +
+  "• /hoje → o resumo agora";
+
+// Uma mensagem do GS ao bot → {op} (anotação) ou {resposta} (comando). Pura: quem envia é o api.js.
+function mensagemTelegram(estado, texto, updateId, ctx) {
+  const t = textoCelula(texto);
+  if (!t) return { resposta: "Só texto, por enquanto.\n\n" + AJUDA_TELEGRAM };
+  const cmd = /^\/(\w+)/.exec(t);
+  if (cmd) {
+    const c = cmd[1].toLowerCase();
+    if (c === "hoje" || c === "resumo") return { resposta: resumoManha(estado, ctx) };
+    return { resposta: AJUDA_TELEGRAM };
+  }
+  const r = lerCaptura(t);
+  const item = { titulo: r.descricao || t, origem: "telegram" };
+  if (r.owner) { item.owner = r.owner; item.sub = r.sub; }
+  const op = { op_id: "tg-" + updateId, acao: "criar", item };
+  const res = aplicarOp(estado, op, ctx);
+  if (!res.ok) return { op, resultado: res, resposta: "Não anotei: " + res.erro.mensagem };
+  if (res.repetida) return { op, resultado: res, resposta: "" };   // o Telegram mandou de novo: já estava anotada
+  const it = res.item;
+  const nome = it.owner ? it.owner + (it.sub ? " › " + it.sub : "") : "sem owner";
+  return { op, resultado: res, resposta: ehPedido(it)
+    ? "✓ Pedido ao gerente: " + it.titulo.split("\n")[0] + ". Está em Aguardando."
+    : "✓ Anotada (" + nome + "). Está na triagem." };
+}
+
 // Uma operação vinda do app. Nunca lança: devolve {ok, ...}.
 function aplicarOp(estado, op, ctx) {
   const opId = op && textoCelula(op.op_id);
@@ -632,5 +710,6 @@ if (typeof module !== "undefined") {
     ordemEfetiva, lerCaptura, listarOwners, chaveNome,
     sincronizarPainel, ehDoPainel, OWNER_PAINEL, responder,
     ehPedido, respostasPendentes, garantirRevisaoSemanal,
+    resumoManha, mensagemTelegram,
   };
 }

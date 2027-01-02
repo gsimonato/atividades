@@ -127,6 +127,7 @@
           d.versaoServidor = l.versao || "0.1.0";
           d.owners = l.owners || [];
           if (l.ponte !== undefined) d.ponte = l.ponte;
+          if (l.telegram !== undefined) d.telegram = l.telegram;
           // o que entrou na fila durante a chamada é reaplicado por cima da lista nova
           guardarFechados(d.itens);
           const est = N.novoEstado(l.itens);
@@ -218,6 +219,7 @@
       executar, sincronizar, testarConfig, configurar, vista, owners, carregarHistorico, historico,
       get historicoEm() { return d.historicoEm; },
       get ponte() { return d.ponte; },
+      get telegram() { return d.telegram || null; },
       get config() { return Object.assign({}, d.config); },
       get pendentes() { return d.fila.length; },
       get ultimaSync() { return d.ultimaSync; },
