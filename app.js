@@ -19,7 +19,7 @@
 
   // ── preferências do aparelho ──────────────────────────────────────
   const PREF = "gs_atividades_pref";
-  let pref = { aba: "", area: "", local: "", owner: "", faixas: false };
+  let pref = { aba: "", area: "", local: "", owner: "", faixas: false, recolhidas: {}, abaAntes: "" };
   try { pref = Object.assign(pref, JSON.parse(localStorage.getItem(PREF) || "{}")); } catch (e) {}
   if (!pref.aba) pref.aba = window.innerWidth >= 900 ? "quadro" : "agora";
   const gravarPref = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (e) {} };
@@ -30,6 +30,7 @@
   };
 
   let girando = false;
+  const selecionados = new Set();   // ids marcados no círculo, esperando "Concluir selecionados"
   let arrastando = null;            // não redesenhar no meio de um arraste
   const loja = Loja.criarLoja({
     armazenamento, http: Loja.httpNavegador, autoSync: true,
@@ -114,9 +115,9 @@
     o = o || {};
     const desc = (i.titulo || "") + (i.nota ? (i.titulo ? "\n" : "") + i.nota : "");
     return `
-      <li class="item${o.compacto ? " compacto" : ""}" data-id="${esc(i.id)}">
+      <li class="item${o.compacto ? " compacto" : ""}${selecionados.has(i.id) ? " sel" : ""}" data-id="${esc(i.id)}">
         ${o.arrastavel ? `<span class="puxador" data-arrastar aria-label="Arrastar para reordenar" title="Arrastar">⋮⋮</span>` : ""}
-        <button type="button" class="feito" data-acao="concluir" aria-label="Concluir"></button>
+        <button type="button" class="feito" data-acao="selecionar" aria-label="Selecionar para concluir" aria-pressed="${selecionados.has(i.id)}"></button>
         <button type="button" class="corpo" data-acao="abrir">
           <div class="cab">${rotulo(i)}</div>
           ${desc ? `<div class="desc">${esc(desc)}</div>` : ""}
@@ -146,13 +147,15 @@
     const agoraTodos = todos.filter(i => i.balde === "agora").length;
 
     $("#cTriagem").textContent = triagem.length || "";
-    $("#cAgora").textContent = agoraTodos + "/" + v.limite_agora;
+    const comFiltro = itens.length !== todos.length;
+    $("#cAgora").textContent = comFiltro ? (em("agora").length || "") : agoraTodos + "/" + v.limite_agora;
+    $("#cAgora").title = comFiltro ? "Com o filtro; no total: " + agoraTodos + " de " + v.limite_agora : "";
     $("#cSemana").textContent = em("semana").length || "";
     const mais = em("depois").length + em("algum_dia").length + em("aguardando").length;
     $("#cMais").textContent = mais || "";
     $("#cQuadro").textContent = itens.length || "";
 
-    const abaNav = pref.aba === "feitas" ? "mais" : pref.aba;
+    const abaNav = pref.aba === "feitas" ? pref.abaAntes : pref.aba;
     document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === abaNav));
     document.querySelectorAll(".grupo").forEach(g => {
       g.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === pref[g.dataset.filtro]));
@@ -161,6 +164,7 @@
     desenharFiltroOwner();
     desenharDatalists();
     desenharSync();
+    desenharSelecao();
 
     const main = $("#vista");
     if (!loja.configurado) {
@@ -174,7 +178,8 @@
     } else if (pref.aba === "agora") {
       const prazos = itens.filter(i => ["Atrasado", "Hoje", "Em breve"].includes(i.status_prazo) && i.balde !== "agora").sort(porPrazo);
       html += secao("Prazos chegando", prazos, { comBalde: true });
-      html += secao("Agora", em("agora"), { balde: "agora", arrastavel: true, sempre: true, extra: agoraTodos + " de " + v.limite_agora });
+      html += secao("Agora", em("agora"), { balde: "agora", arrastavel: true, sempre: true,
+        extra: (comFiltro ? em("agora").length + " aqui · " : "") + agoraTodos + " de " + v.limite_agora + (comFiltro ? " no total" : "") });
       if (!em("agora").length) {
         html += `<div class="vazio"><strong>Nada em Agora</strong>${triagem.length ? "Passe pela triagem para escolher até " + v.limite_agora + "." : "Escolha até " + v.limite_agora + " em Semana ou Mais."}</div>`;
       }
@@ -185,13 +190,20 @@
       html += secao("Aguardando alguém", em("aguardando"), { balde: "aguardando", arrastavel: true, sempre: true });
       html += secao("Depois", em("depois"), { balde: "depois", arrastavel: true, sempre: true });
       html += secao("Algum dia", em("algum_dia"), { balde: "algum_dia", arrastavel: true, sempre: true });
-      html += `<button type="button" class="bt-contorno bt-historico" data-acao="ver-feitas">Feitas e soltas (histórico) →</button>`;
     } else if (pref.aba === "feitas") {
       html = desenharFeitas();
     } else {
       html = desenharQuadro(itens, v);
     }
-    if (itens.length !== todos.length && pref.aba !== "triagem" && pref.aba !== "feitas") {
+    // owner escolhido sem nada aberto (ex.: só existe no histórico)
+    if (pref.owner && !itens.length && pref.aba !== "quadro" && pref.aba !== "feitas") {
+      const nomeF = pref.owner === SEM_OWNER ? "Sem owner" : pref.owner;
+      const nHist = filtrar(loja.historico()).length;
+      html = `<div class="vazio"><strong>${esc(nomeF)}: nada aberto</strong>` +
+        (nHist ? `${nHist} no histórico.<br><button type="button" class="bt-contorno" data-acao="ver-feitas">Ver o histórico</button>`
+               : "Nenhuma tarefa com este filtro.") +
+        `<br><button type="button" class="bt-contorno" data-acao="limpar-owner">Ver todos os owners</button></div>`;
+    } else if (comFiltro && pref.aba !== "triagem" && pref.aba !== "feitas") {
       html += `<p class="fraco filtro-aviso">Filtro ligado: ${todos.length - itens.length} tarefa(s) escondida(s).</p>`;
     }
     main.innerHTML = html;
@@ -215,7 +227,8 @@
     return "Semana de " + (dias < 180 ? dataCurta(seg) : dataLonga(seg));
   }
 
-  function cartaoFeito(i) {
+  function cartaoFeito(i, o) {
+    o = o || {};
     const quando = diaLocal(i.concluido_em);
     const q = ehDataISO(quando) ? dataCurta(quando) : "";
     const chip = i.estado === "feito"
@@ -223,7 +236,7 @@
       : `<span class="chip">solta ${q}${i.motivo ? " · " + esc(i.motivo) : ""}</span>`;
     const desc = (i.titulo || "") + (i.nota ? (i.titulo ? "\n" : "") + i.nota : "");
     return `
-      <li class="item feita${i.estado === "solto" ? " solta" : ""}" data-id="${esc(i.id)}">
+      <li class="item feita${i.estado === "solto" ? " solta" : ""}${o.compacto ? " compacto" : ""}" data-id="${esc(i.id)}">
         <button type="button" class="corpo" data-acao="expandir">
           <div class="cab">${rotulo(i)}</div>
           ${desc ? `<div class="desc">${esc(desc)}</div>` : ""}
@@ -237,7 +250,7 @@
     const todas = filtrar(loja.historico());
     const segHoje = segundaDaSemana(dataISO(new Date()));
     let html = `<div class="feitas-topo">
-        <button type="button" class="bt-contorno" data-acao="voltar-mais">← Mais</button>
+        <button type="button" class="bt-contorno" data-acao="voltar-mais">← Voltar</button>
         <span class="fraco">${buscandoHistorico ? "buscando na planilha…" : loja.historicoEm ? "planilha lida às " + horaCurta(loja.historicoEm) : ""}</span>
       </div>`;
     if (!todas.length) {
@@ -265,7 +278,9 @@
   }
 
   async function abrirFeitas() {
+    if (pref.aba !== "feitas") pref.abaAntes = pref.aba;
     pref.aba = "feitas"; gravarPref(); limiteFeitas = 100;
+    if ($("#dlgConfig").open) $("#dlgConfig").close();
     buscandoHistorico = true; desenhar(); window.scrollTo(0, 0);
     const r = await loja.carregarHistorico();
     buscandoHistorico = false;
@@ -273,14 +288,26 @@
     if (pref.aba === "feitas" && !arrastando) desenhar();
   }
 
+  // histórico em segundo plano (coluna Feitas do quadro, estados vazios): no máximo a cada 10 min
+  let ultimaBuscaHist = 0;
+  function historicoEmDia() {
+    if (buscandoHistorico || Date.now() - ultimaBuscaHist < 10 * 60 * 1000) return;
+    ultimaBuscaHist = Date.now();
+    buscandoHistorico = true;
+    loja.carregarHistorico().then(() => { buscandoHistorico = false; if (!arrastando) desenhar(); });
+  }
+
   // ── filtro por owner e listas de sugestão ─────────────────────────
   function desenharFiltroOwner() {
     const sel = $("#selOwner");
     const owners = loja.owners();
     const semOwner = loja.vista().itens.filter(i => !i.owner).length;
+    const op = o => `<option value="${esc(o.owner)}">${esc(o.owner)}${o.abertos ? " (" + o.abertos + ")" : ""}</option>`;
+    const comAbertos = owners.filter(o => o.abertos), soHist = owners.filter(o => !o.abertos);
     const opcoes = [`<option value="">Todos os owners</option>`]
-      .concat(owners.map(o => `<option value="${esc(o.owner)}">${esc(o.owner)}${o.abertos ? " (" + o.abertos + ")" : ""}</option>`))
-      .concat(semOwner ? [`<option value="${SEM_OWNER}">Sem owner (${semOwner})</option>`] : []);
+      .concat(comAbertos.map(op))
+      .concat(semOwner ? [`<option value="${SEM_OWNER}">Sem owner (${semOwner})</option>`] : [])
+      .concat(soHist.length ? [`<optgroup label="Só no histórico">${soHist.map(op).join("")}</optgroup>`] : []);
     const html = opcoes.join("");
     if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
     if (pref.owner && pref.owner !== SEM_OWNER && !owners.some(o => o.owner === pref.owner)) pref.owner = "";
@@ -366,7 +393,8 @@
     const saltos = COLUNAS.map(b => `<button type="button" data-saltar="${b}">${NOMES[b]}</button>`).join("");
     const cols = COLUNAS.map(b => {
       const doBalde = itens.filter(i => i.balde === b).sort(porOrdem);
-      const n = b === "agora" ? v.itens.filter(i => i.balde === "agora").length + "/" + v.limite_agora : doBalde.length;
+      const totalAgora = v.itens.filter(i => i.balde === "agora").length + "/" + v.limite_agora;
+      const n = b !== "agora" ? doBalde.length : itens.length !== v.itens.length ? doBalde.length + " · " + totalAgora : totalAgora;
       let corpo;
       if (pref.faixas) {
         const grupos = [];
@@ -376,8 +404,14 @@
           if (!(k in idx)) { idx[k] = grupos.length; grupos.push({ nome: i.owner, itens: [] }); }
           grupos[idx[k]].itens.push(i);
         });
-        corpo = grupos.map(g => `<li class="faixa">${g.nome ? esc(g.nome) : "sem owner"} <span>${g.itens.length}</span></li>` +
-          g.itens.map(i => cartao(i, { compacto: true, arrastavel: true })).join("")).join("");
+        corpo = grupos.map(g => {
+          const chave = b + "|" + (g.nome ? chaveNome(g.nome) : SEM_OWNER);
+          const rec = !!(pref.recolhidas || {})[chave];
+          return `<li class="faixa"><button type="button" data-faixa="${esc(chave)}" aria-expanded="${!rec}">` +
+            `<span class="seta">${rec ? "▸" : "▾"}</span><span class="nome">${g.nome ? esc(g.nome) : "sem owner"}</span>` +
+            `${rec ? `<span class="pill">${g.itens.length}</span>` : ""}</button></li>` +
+            (rec ? "" : g.itens.map(i => cartao(i, { compacto: true, arrastavel: true })).join(""));
+        }).join("");
       } else {
         corpo = doBalde.map(i => cartao(i, { compacto: true, arrastavel: true })).join("");
       }
@@ -386,12 +420,25 @@
           <ul class="lista" data-soltar data-balde="${b}">${corpo}</ul>
         </section>`;
     }).join("");
+    let colHist = "", saltoHist = "";
+    if (pref.owner && pref.owner !== SEM_OWNER) {
+      historicoEmDia();
+      const hist = filtrar(loja.historico());
+      const MAX = 30;
+      colHist = `<section class="coluna coluna-hist" data-col="feitas">
+          <header><span>Feitas</span><span class="n">${hist.length}</span></header>
+          <ul class="lista">${hist.slice(0, MAX).map(i => cartaoFeito(i, { compacto: true })).join("") ||
+            `<li class="fraco" style="list-style:none;padding:6px">${buscandoHistorico ? "buscando…" : "nada ainda"}</li>`}</ul>
+          ${hist.length > MAX ? `<button type="button" class="bt-contorno mais-hist" data-acao="ver-feitas">Ver todas (${hist.length})</button>` : ""}
+        </section>`;
+      saltoHist = `<button type="button" data-saltar="feitas">Feitas</button>`;
+    }
     return `
       <div class="quadro-topo">
-        <div class="saltos">${saltos}</div>
+        <div class="saltos">${saltos}${saltoHist}</div>
         <button type="button" id="btFaixas" class="bt-contorno${pref.faixas ? " on" : ""}">Faixas por owner</button>
       </div>
-      <div class="quadro" id="quadro">${cols}</div>`;
+      <div class="quadro" id="quadro">${cols}${colHist}</div>`;
   }
 
   document.addEventListener("click", ev => {
@@ -401,7 +448,14 @@
       if (col) col.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
       return;
     }
-    if (ev.target.closest("#btFaixas")) { pref.faixas = !pref.faixas; gravarPref(); desenhar(); }
+    if (ev.target.closest("#btFaixas")) { pref.faixas = !pref.faixas; gravarPref(); desenhar(); return; }
+    const fx = ev.target.closest("[data-faixa]");
+    if (fx) {
+      pref.recolhidas = pref.recolhidas || {};
+      if (pref.recolhidas[fx.dataset.faixa]) delete pref.recolhidas[fx.dataset.faixa];
+      else pref.recolhidas[fx.dataset.faixa] = true;
+      gravarPref(); desenhar();
+    }
   });
 
   // ── arrastar (ponteiro: toque e mouse) ────────────────────────────
@@ -580,7 +634,8 @@
     const a = bt.dataset.acao;
     if (a === "recomecar-triagem") { triagemPular = new Set(); desenhar(); return; }
     if (a === "ver-feitas") { abrirFeitas(); return; }
-    if (a === "voltar-mais") { pref.aba = "mais"; gravarPref(); desenhar(); window.scrollTo(0, 0); return; }
+    if (a === "limpar-owner") { pref.owner = ""; gravarPref(); desenhar(); return; }
+    if (a === "voltar-mais") { pref.aba = pref.abaAntes || "mais"; gravarPref(); desenhar(); window.scrollTo(0, 0); return; }
     if (a === "mais-feitas") { limiteFeitas += 100; desenhar(); return; }
     if (!id) return;
     if (a === "expandir") { alvo.classList.toggle("expandida"); return; }
@@ -591,7 +646,13 @@
     }
     const it = itemDe(id);
     if (!it) return;
-    if (a === "concluir") {
+    if (a === "selecionar") {
+      if (selecionados.has(id)) selecionados.delete(id); else selecionados.add(id);
+      alvo.classList.toggle("sel", selecionados.has(id));
+      bt.setAttribute("aria-pressed", selecionados.has(id));
+      desenharSelecao();
+    } else if (a === "concluir") {
+      selecionados.delete(id);
       fazer({ acao: "concluir", id }, "Concluída: " + nomeCurto(it), () => desfazerFechamento(it));
     } else if (a === "abrir") {
       abrirItem(it);
@@ -605,6 +666,29 @@
       triagemPular.add(id); desenhar();
     }
   });
+
+  // ── seleção para concluir (o círculo marca; o botão do topo conclui) ──
+  function desenharSelecao() {
+    const abertos = new Set(loja.vista().itens.map(i => i.id));
+    [...selecionados].forEach(id => { if (!abertos.has(id)) selecionados.delete(id); });
+    const n = selecionados.size;
+    $("#btConcluirSel").hidden = !n;
+    $("#btLimparSel").hidden = !n;
+    $("#nSel").textContent = n;
+    document.body.classList.toggle("selecionando", n > 0);
+  }
+
+  $("#btConcluirSel").addEventListener("click", () => {
+    const itens = [...selecionados].map(itemDe).filter(Boolean);
+    selecionados.clear();
+    const feitos = itens.filter(it => loja.executar({ acao: "concluir", id: it.id }).ok);
+    desenhar();
+    if (feitos.length) {
+      avisar((feitos.length === 1 ? "Concluída: " + nomeCurto(feitos[0]) : feitos.length + " tarefas concluídas"),
+        "Desfazer", () => feitos.forEach(desfazerFechamento), 8000);
+    }
+  });
+  $("#btLimparSel").addEventListener("click", () => { selecionados.clear(); desenhar(); });
 
   // reabrir manda para a entrada; o "desfazer" devolve ao grupo e à posição de antes
   function desfazerFechamento(it) {
@@ -767,7 +851,20 @@
   $("#selOwner").addEventListener("change", ev => { pref.owner = ev.target.value; gravarPref(); desenhar(); });
 
   // ── configuração ──────────────────────────────────────────────────
+  function abaConfig(nome) {
+    document.querySelectorAll(".cfg-abas [data-cfg]").forEach(b => {
+      b.classList.toggle("on", b.dataset.cfg === nome); b.setAttribute("aria-selected", b.dataset.cfg === nome);
+    });
+    document.querySelectorAll(".cfg-painel").forEach(p => { p.hidden = p.dataset.painel !== nome; });
+  }
+  document.querySelector(".cfg-abas").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-cfg]");
+    if (b) abaConfig(b.dataset.cfg);
+  });
+  $("#cfgHistorico").addEventListener("click", () => abrirFeitas());
+
   function abrirConfig() {
+    abaConfig(loja.configurado && !loja.erroSync ? "historico" : "ligacao");
     const f = $("#fConfig");
     const c = loja.config;
     f.url.value = c.url; f.token.value = c.token;

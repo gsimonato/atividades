@@ -67,6 +67,19 @@ button { cursor: pointer; }
 .sync[data-estado="erro"] .ponto { background: var(--perigo); }
 .sync[data-estado="girando"] .ponto { animation: pulso 1s infinite; background: var(--pri); }
 @keyframes pulso { 50% { opacity: .2; } }
+.bt-sel {
+  border: 0; background: var(--ok); color: #fff; font-weight: 700; font-size: .85rem;
+  padding: 7px 12px; border-radius: 999px; white-space: nowrap;
+}
+.bt-sel[hidden] { display: none; }
+.topo { min-width: 0; }
+.topo h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sync { white-space: nowrap; }
+@media (max-width: 600px) {
+  .bt-sel .longo { display: none; }
+  body.selecionando #txtSync { display: none; }
+}
+.icone-bt[hidden] { display: none; }
 .icone-bt { border: 0; background: transparent; font-size: 1.2rem; padding: 6px 8px; border-radius: 8px; color: var(--fraco); }
 
 /* captura */
@@ -106,6 +119,9 @@ main { padding: 0 16px; }
   border: 2px solid var(--linha); background: transparent; padding: 0;
 }
 .item .feito:hover { border-color: var(--ok); }
+.item.sel { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--cartao)); }
+.item.sel .feito { background: var(--ok); border-color: var(--ok); position: relative; }
+.item.sel .feito::after { content: "✓"; color: #fff; font-size: .8rem; font-weight: 800; position: absolute; inset: 0; display: grid; place-items: center; }
 .item .corpo { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 0; }
 .cab { overflow-wrap: anywhere; font-size: .95rem; }
 .cab strong { font-weight: 700; }
@@ -194,7 +210,23 @@ body.largo .topo, body.largo .captura, body.largo .filtros, body.largo .previa {
 .coluna > header { display: flex; justify-content: space-between; font-weight: 700; font-size: .85rem; padding: 4px 6px 8px; }
 .coluna > header .n { color: var(--fraco); font-weight: 600; }
 .coluna .lista { flex: 1; align-content: start; }
-.faixa { list-style: none; font-size: .75rem; font-weight: 700; color: var(--fraco); text-transform: uppercase; letter-spacing: .05em; padding: 8px 4px 2px; display: flex; justify-content: space-between; }
+.faixa { list-style: none; padding: 6px 0 0; }
+.faixa button {
+  width: 100%; border: 0; background: transparent; padding: 4px; border-radius: 8px;
+  display: flex; align-items: center; gap: 6px; text-align: left;
+  font-size: .75rem; font-weight: 700; color: var(--fraco); text-transform: uppercase; letter-spacing: .05em;
+}
+.faixa button:hover { background: var(--cartao); }
+.faixa .seta { width: 1em; display: inline-block; }
+.faixa .nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { background: var(--pri); color: var(--pri-texto); border-radius: 999px; padding: 1px 8px; font-size: .72rem; letter-spacing: 0; }
+.coluna.coluna-hist { background: transparent; border: 1px dashed var(--linha); }
+.coluna-hist .mais-hist { margin: 8px 0 0; width: 100%; }
+.cfg-abas { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--linha); }
+.cfg-abas button { border: 0; background: transparent; padding: 8px 14px; color: var(--fraco); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.cfg-abas button.on { color: var(--pri); font-weight: 700; border-bottom-color: var(--pri); }
+.cfg-painel[hidden] { display: none; }
+.bt-grande { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--pri); font-size: 1rem; margin: 6px 0 4px; }
 @media (min-width: 900px) {
   .saltos { display: none; }
   .quadro { scroll-snap-type: none; }

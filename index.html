@@ -18,6 +18,8 @@
     <button id="btSync" class="sync" type="button" title="Sincronizar agora">
       <span class="ponto" aria-hidden="true"></span><span id="txtSync">—</span>
     </button>
+    <button id="btConcluirSel" class="bt-sel" type="button" hidden>✓ Concluir<span class="longo"> selecionados</span> (<span id="nSel">0</span>)</button>
+    <button id="btLimparSel" class="icone-bt" type="button" hidden title="Limpar seleção" aria-label="Limpar seleção">✕</button>
     <button id="btConfig" class="icone-bt" type="button" title="Configuração" aria-label="Configuração">⚙</button>
   </header>
 
@@ -108,6 +110,16 @@
 
   <dialog id="dlgConfig" class="dlg">
     <form method="dialog" id="fConfig">
+      <div class="cfg-abas" role="tablist">
+        <button type="button" data-cfg="historico" role="tab">Histórico</button>
+        <button type="button" data-cfg="ligacao" role="tab">Ligação</button>
+      </div>
+      <div class="cfg-painel" data-painel="historico">
+        <button type="button" id="cfgHistorico" class="bt-pri bt-grande">Feitas e soltas (histórico)</button>
+        <p class="fraco">Tudo o que foi concluído ou solto, por semana. Os filtros de área, local e owner valem lá também.</p>
+        <div class="acoes"><span class="espaco"></span><button value="cancelar" class="bt-leve" formnovalidate>Fechar</button></div>
+      </div>
+      <div class="cfg-painel" data-painel="ligacao">
       <h2>Ligar à planilha</h2>
       <p class="fraco">A URL do App da Web (termina em <code>/exec</code>) e o token do menu 🗂️ Atividades → Mostrar token.
         Ficam guardados só neste aparelho.</p>
@@ -119,6 +131,7 @@
         <span class="espaco"></span>
         <button value="cancelar" class="bt-leve" id="cfgCancelar" formnovalidate>Fechar</button>
         <button type="button" id="cfgTestar" class="bt-pri">Testar e salvar</button>
+      </div>
       </div>
     </form>
   </dialog>
