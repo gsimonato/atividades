@@ -69,7 +69,7 @@
         <datalist id="dlSubs"></datalist>
       </div>
       <p id="dlgPainel" class="aviso-painel" hidden>Vem do painel do gerente: o texto, o prazo e o "meu ok" mudam lá.
-        Aqui você escolhe o grupo, a ordem e onde fazer. Para fechar, fale com o gerente.</p>
+        Aqui você escolhe o grupo, a ordem e onde fazer. Concluir, soltar e responder viram recado para o gerente.</p>
       <label>Descrição<textarea name="titulo" rows="5" maxlength="5000" placeholder="o que fazer, nuances, lembretes"></textarea></label>
       <div class="linha">
         <label>Área
@@ -92,9 +92,24 @@
       <div class="acoes">
         <button type="button" id="dlgSoltar" class="bt-perigo">Soltar</button>
         <button type="button" id="dlgConcluir" class="bt-ok">Concluir</button>
+        <button type="button" id="dlgResponder" class="bt-pri" hidden>Responder</button>
         <span class="espaco"></span>
         <button value="cancelar" type="submit" class="bt-leve" formnovalidate>Cancelar</button>
         <button value="salvar" type="submit" class="bt-pri" id="dlgSalvar">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgCentral" class="dlg">
+    <form method="dialog" id="fCentral">
+      <p><strong id="centralTit">Responder ao gerente</strong></p>
+      <p id="centralSub" class="fraco"></p>
+      <div class="areas" id="centralRapidas"></div>
+      <label><span id="centralRotulo">Resposta</span><textarea name="texto" rows="3" maxlength="2000"></textarea></label>
+      <div class="acoes">
+        <span class="espaco"></span>
+        <button value="cancelar" class="bt-leve" formnovalidate>Voltar</button>
+        <button value="enviar" class="bt-pri" id="centralEnviar">Enviar ao gerente</button>
       </div>
     </form>
   </dialog>

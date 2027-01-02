@@ -5,7 +5,7 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.3.0";
+const ATIV_VERSAO = "0.4.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
@@ -24,6 +24,7 @@ const CAMPOS = [
   "nota", "origem", "ref", "criado_em", "atualizado_em", "balde_desde",
   "concluido_em", "motivo", "escorregou",
   "owner", "sub", "ordem",                       // 0.2.0
+  "situacao", "central",                         // 0.4.0: painel do gerente (situação; ação do GS esperando o gerente)
 ];
 
 // Campos que o app pode mandar em "criar" e "atualizar".
@@ -173,7 +174,16 @@ function novoEstado(itens, opsFeitas) {
     opsFeitas: new Set(opsFeitas || []),
     alterados: new Set(),
     novasOps: [],
+    acoes: [],          // 0.4.0: ações do GS em itens do painel, para a ponte virar recado
   };
+}
+
+// Registra uma ação para a central (feito, soltou, resposta, desfez) e marca o item como "esperando o gerente".
+function registrarAcao(estado, item, tipo, texto, ctx) {
+  const id = String(ctx.gerarId()).replace(/[^A-Za-z0-9]/g, "").slice(0, 12).toLowerCase();
+  estado.acoes.push({ id, criado_em: ctx.agora.toISOString(), tipo, ref: item.ref, item_id: item.id,
+    texto: textoCelula(texto).slice(0, 2000), linha: item.titulo });
+  item.central = tipo === "desfez" ? "" : tipo + (textoCelula(texto) ? ": " + textoCelula(texto).slice(0, 200) : "");
 }
 
 function acharItem(estado, id) {
@@ -347,13 +357,28 @@ function atualizar(estado, id, campos, ctx, opts) {
 
 function fechar(estado, id, novoEstadoItem, texto, ctx) {
   const item = acharItem(estado, id);
-  if (ehDoPainel(item)) throw erroAtiv("do_painel", "Item do painel do gerente: por enquanto, feche com o gerente.");
   if (item.estado !== "aberto") throw erroAtiv("item_fechado", "Item já está " + item.estado + ".");
+  if (ehDoPainel(item) && novoEstadoItem === "feito" && item.situacao === "a decidir") {
+    throw erroAtiv("a_decidir", "Isto se decide com o gerente: use Responder.");
+  }
   item.estado = novoEstadoItem;
   item.concluido_em = ctx.agora.toISOString();
   item.atualizado_em = item.concluido_em;
   if (novoEstadoItem === "solto") item.motivo = textoCelula(texto);
   else if (textoCelula(texto)) item.nota = item.nota ? item.nota + "\n" + textoCelula(texto) : textoCelula(texto);
+  if (ehDoPainel(item)) registrarAcao(estado, item, novoEstadoItem === "feito" ? "feito" : "soltou", texto, ctx);
+  estado.alterados.add(id);
+  return item;
+}
+
+// Resposta do GS a um item do painel (pergunta do RESPOSTAS.md ou "a decidir"). O item continua aberto.
+function responder(estado, id, texto, ctx) {
+  const item = acharItem(estado, id);
+  if (!ehDoPainel(item)) throw erroAtiv("nao_e_do_painel", "Responder é só para itens do painel do gerente.");
+  if (item.estado !== "aberto") throw erroAtiv("item_fechado", "Item já está " + item.estado + ".");
+  if (!textoCelula(texto)) throw erroAtiv("vazio", "Escreva a resposta.");
+  registrarAcao(estado, item, "resposta", texto, ctx);
+  item.atualizado_em = ctx.agora.toISOString();
   estado.alterados.add(id);
   return item;
 }
@@ -363,8 +388,12 @@ function soltar(estado, id, motivo, ctx) { return fechar(estado, id, "solto", mo
 
 function reabrir(estado, id, ctx) {
   const item = acharItem(estado, id);
-  if (ehDoPainel(item)) throw erroAtiv("do_painel", "Item do painel do gerente: ele reabre sozinho se voltar ao painel.");
   if (item.estado === "aberto") throw erroAtiv("item_aberto", "Item já está aberto.");
+  if (ehDoPainel(item)) {
+    if (!item.central) throw erroAtiv("do_painel", "Fechado pelo gerente no painel: ele reabre sozinho se voltar para lá.");
+    registrarAcao(estado, item, "desfez", item.central, ctx);
+    item.motivo = "";
+  }
   item.estado = "aberto";
   item.ordem = fimDoBalde(estado, "entrada", id);
   item.balde = "entrada";
@@ -434,7 +463,8 @@ function sincronizarPainel(estado, dados, ctx) {
     if (vistos.has(ref)) return;
     vistos.add(ref);
     const prazo = ehDataISO(textoCelula(p.prazo)) ? textoCelula(p.prazo) : "";
-    const campos = { titulo: textoCelula(p.texto).slice(0, 5000), prazo, precisa_ok: !!p.precisa_ok };
+    const campos = { titulo: textoCelula(p.texto).slice(0, 5000), prazo, precisa_ok: !!p.precisa_ok,
+      situacao: textoCelula(p.situacao) };
     let it = porRef[ref];
     if (!it) {
       if (estado.itens.some(i => i.id === "painel-" + ref)) throw erroAtiv("id_repetido", "Já existe item painel-" + ref);
@@ -453,6 +483,8 @@ function sincronizarPainel(estado, dados, ctx) {
       return;
     }
     let mudou = false;
+    if (it.central && it.titulo !== campos.titulo) { it.central = ""; mudou = true; }   // o gerente mexeu na linha
+    if (it.estado !== "aberto" && it.central) return;   // fechado pelo GS no app: espera o gerente fechar no painel
     if (it.estado !== "aberto") {                 // voltou para "Abertas" no painel
       it.estado = "aberto"; it.concluido_em = ""; it.motivo = "";
       it.balde = "entrada"; it.balde_desde = hoje; it.ordem = fimDoBalde(estado, "entrada", it.id);
@@ -465,13 +497,16 @@ function sincronizarPainel(estado, dados, ctx) {
     it.estado = comoSolto ? "solto" : "feito";
     it.concluido_em = ehDataISO(textoCelula(data)) ? textoCelula(data) : ts;
     it.motivo = comoSolto ? motivo : "";
+    it.central = "";
     it.atualizado_em = ts;
     estado.alterados.add(it.id);
     r.fechados++;
   };
   (dados.fechados || []).forEach(f => {
     const ref = refDe(f.n), it = porRef[ref];
-    if (it && it.estado === "aberto" && !vistos.has(ref)) fechar(it, !!f.descartada, f.data, "descartada no painel");
+    if (!it || vistos.has(ref)) return;
+    if (it.estado === "aberto") fechar(it, !!f.descartada, f.data, "descartada no painel");
+    else if (it.central) { it.central = ""; it.atualizado_em = ts; estado.alterados.add(it.id); }   // o gerente fechou
   });
   (dados.outros || []).forEach(n => {
     const ref = refDe(n), it = porRef[ref];
@@ -512,6 +547,7 @@ function aplicarOp(estado, op, ctx) {
       case "concluir":  item = concluir(estado, textoCelula(op.id), op.nota, ctx); break;
       case "soltar":    item = soltar(estado, textoCelula(op.id), op.motivo, ctx); break;
       case "reabrir":   item = reabrir(estado, textoCelula(op.id), ctx); break;
+      case "responder": item = responder(estado, textoCelula(op.id), op.texto, ctx); break;
       default: throw erroAtiv("acao_desconhecida", "Ação desconhecida: " + (op && op.acao));
     }
     if (opId) { estado.opsFeitas.add(opId); estado.novasOps.push({ op_id: opId, acao: op.acao }); }
@@ -535,6 +571,6 @@ if (typeof module !== "undefined") {
     normalizarItem, validarCampos, novoEstado,
     motivoTriagem, statusPrazo, listar, aplicarOp, processarLote,
     ordemEfetiva, lerCaptura, listarOwners, chaveNome,
-    sincronizarPainel, ehDoPainel, OWNER_PAINEL,
+    sincronizarPainel, ehDoPainel, OWNER_PAINEL, responder,
   };
 }

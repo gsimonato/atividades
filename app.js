@@ -100,6 +100,7 @@
     else if (i.status_prazo === "Em breve") c.push(`<span class="chip breve">Prazo ${dataCurta(i.prazo)}</span>`);
     else if (i.prazo) c.push(`<span class="chip">Prazo ${dataCurta(i.prazo)}</span>`);
     if (i.origem === "painel") c.push(`<span class="chip painel" title="Vem do painel do gerente">painel</span>`);
+    if (i.central && i.estado === "aberto") c.push(`<span class="chip central" title="Enviado ao gerente; some quando ele mexer no painel">${esc(i.central.slice(0, 40))} · com o gerente</span>`);
     if (i.precisa_ok) c.push(`<span class="chip ok">meu ok</span>`);
     if (i.local !== "qualquer") c.push(`<span class="chip">${esc(NOMES[i.local])}</span>`);
     if (o.compacto) return c.join("");
@@ -244,13 +245,14 @@
     const chip = i.estado === "feito"
       ? `<span class="chip ok">feita ${q}</span>`
       : `<span class="chip">solta ${q}${i.motivo ? " · " + esc(i.motivo) : ""}</span>`;
+    const espera = i.central ? `<span class="chip central">com o gerente</span>` : "";
     const desc = (i.titulo || "") + (i.nota ? (i.titulo ? "\n" : "") + i.nota : "");
     return `
       <li class="item feita${i.estado === "solto" ? " solta" : ""}${o.compacto ? " compacto" : ""}" data-id="${esc(i.id)}">
         <button type="button" class="corpo" data-acao="expandir">
           <div class="cab">${rotulo(i)}</div>
           ${desc ? `<div class="desc">${esc(desc)}</div>` : ""}
-          <div class="meta">${chip}${!pref.area ? `<span class="chip">${esc(NOMES[i.area])}</span>` : ""}</div>
+          <div class="meta">${chip}${espera}${!pref.area ? `<span class="chip">${esc(NOMES[i.area])}</span>` : ""}</div>
         </button>
         <button type="button" class="bt-contorno bt-reabrir" data-acao="reabrir">Reabrir</button>
       </li>`;
@@ -693,15 +695,16 @@
   $("#btConcluirSel").addEventListener("click", () => {
     const itens = [...selecionados].map(itemDe).filter(Boolean);
     selecionados.clear();
-    const doPainel = itens.filter(it => it.origem === "painel");
-    const feitos = itens.filter(it => it.origem !== "painel" && loja.executar({ acao: "concluir", id: it.id }).ok);
+    const aDecidir = itens.filter(it => it.origem === "painel" && it.situacao === "a decidir");
+    const feitos = itens.filter(it => aDecidir.indexOf(it) < 0 && loja.executar({ acao: "concluir", id: it.id }).ok);
+    const doPainel = aDecidir;
     desenhar();
-    const resto = doPainel.length ? " · " + doPainel.length + " do painel ficaram (fecham com o gerente)" : "";
+    const resto = doPainel.length ? " · " + doPainel.length + " \"a decidir\" ficaram (use Responder)" : "";
     if (feitos.length) {
       avisar((feitos.length === 1 ? "Concluída: " + nomeCurto(feitos[0]) : feitos.length + " tarefas concluídas") + resto,
         "Desfazer", () => feitos.forEach(desfazerFechamento), 8000);
     } else if (doPainel.length) {
-      avisar("Itens do painel do gerente fecham com o gerente.");
+      avisar("Itens \"a decidir\" se decidem com o gerente: abra e use Responder.");
     }
   });
 
@@ -767,8 +770,9 @@
     ["owner", "sub", "titulo", "prazo"].forEach(n => { f[n].readOnly = doPainel; });
     f.precisa_ok.disabled = doPainel;
     $("#dlgPainel").hidden = !doPainel;
-    $("#dlgConcluir").hidden = doPainel;
-    $("#dlgSoltar").hidden = doPainel;
+    $("#dlgConcluir").hidden = doPainel && it.situacao === "a decidir";
+    $("#dlgSoltar").hidden = false;
+    $("#dlgResponder").hidden = !(doPainel && (it.situacao === "a decidir" || /Pergunta do gerente:/.test(it.titulo || "")));
     preencherSubs($("#dlSubs"), it.owner);
     $("#dlgBaldes").innerHTML = DESTINOS.map(b =>
       `<button type="button" data-balde="${b}" class="${it.balde === b ? "atual" : ""}">${NOMES[b]}</button>`).join("");
@@ -832,7 +836,51 @@
     const it = editando;
     if ($("#fItem").owner.value.trim()) salvarEdicao();
     $("#dlgItem").close("concluido");
+    if (it.origem === "painel") { pedirCentral(it, "nota"); return; }
     fazer({ acao: "concluir", id: it.id }, "Concluída: " + nomeCurto(it), () => desfazerFechamento(it));
+  });
+  $("#dlgResponder").addEventListener("click", () => {
+    if (!editando) return;
+    const it = editando;
+    salvarEdicao();
+    $("#dlgItem").close("responder");
+    pedirCentral(it, "resposta");
+  });
+
+  // itens do painel: nota do "feito" ou resposta, que viram recado para o gerente
+  let central = null;
+  function pedirCentral(it, modo) {
+    central = { it, modo };
+    const f = $("#fCentral");
+    f.texto.value = "";
+    const pergunta = ((it.titulo || "").match(/Pergunta do gerente: (.*)/) || [])[1] || "";
+    const sugestao = ((it.titulo || "").match(/Sugestão: (.*)/) || [])[1] || "";
+    $("#centralTit").textContent = modo === "nota" ? "Concluir " + nomeCurto(it) : "Responder ao gerente · " + it.sub;
+    $("#centralSub").textContent = modo === "nota" ? "Vira um recado \"feito\" para o gerente conferir e fechar no painel."
+      : (pergunta || "Decisão do item") + (sugestao ? " — sugestão: " + sugestao : "");
+    $("#centralRotulo").textContent = modo === "nota" ? "Nota (opcional)" : "Resposta";
+    f.texto.required = modo !== "nota";
+    $("#centralRapidas").innerHTML = modo === "nota" ? "" :
+      ["ok", "não", "depois"].concat(sugestao ? ["como sugerido"] : [])
+        .map(r => `<button type="button" data-rapida="${esc(r === "como sugerido" ? "ok, como sugerido: " + sugestao : r)}">${esc(r)}</button>`).join("");
+    $("#centralEnviar").textContent = modo === "nota" ? "Concluir e avisar" : "Enviar ao gerente";
+    $("#dlgCentral").showModal();
+  }
+  $("#centralRapidas").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-rapida]");
+    if (b) { $("#fCentral").texto.value = b.dataset.rapida; $("#fCentral").texto.focus(); }
+  });
+  $("#dlgCentral").addEventListener("close", () => {
+    const d = $("#dlgCentral");
+    if (d.returnValue !== "enviar" || !central) { central = null; return; }
+    const { it, modo } = central;
+    central = null;
+    const texto = $("#fCentral").texto.value;
+    if (modo === "nota") {
+      fazer({ acao: "concluir", id: it.id, nota: texto }, "Concluída e avisada ao gerente: " + nomeCurto(it), () => desfazerFechamento(it));
+    } else {
+      fazer({ acao: "responder", id: it.id, texto }, "Resposta enviada ao gerente: " + it.sub);
+    }
   });
   $("#dlgSoltar").addEventListener("click", () => {
     if (!editando) return;
