@@ -10,7 +10,7 @@
   const N = (typeof module !== "undefined" && module.exports) ? require("./nucleo.js") : raiz;
 
   const CHAVE = "gs_atividades_v1";
-  const VERSAO_MINIMA = "0.2.0";   // servidor precisa aceitar owner/sub/ordem
+  const VERSAO_MINIMA = "0.6.0";   // servidor precisa aceitar excluir (e owner/sub/ordem, painel…)
 
   function versaoOk(v) {
     if (!v) return false;
@@ -53,7 +53,7 @@
 
     // Reabrir um item que só está no histórico: ele volta para a cópia local antes.
     function trazerDoHistorico(est, op) {
-      if (op.acao !== "reabrir" || est.itens.some(i => i.id === op.id)) return;
+      if ((op.acao !== "reabrir" && op.acao !== "excluir") || est.itens.some(i => i.id === op.id)) return;
       const h = (d.fechados || []).find(i => i.id === op.id);
       if (h) est.itens.push(N.normalizarItem(h));
     }

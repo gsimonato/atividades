@@ -259,6 +259,7 @@
           ${desc ? `<div class="desc">${esc(desc)}</div>` : ""}
           <div class="meta">${chip}${espera}${!pref.area ? `<span class="chip">${esc(NOMES[i.area])}</span>` : ""}</div>
         </button>
+        ${i.origem !== "painel" ? `<button type="button" class="bt-contorno bt-reabrir bt-excluir" data-acao="excluir" title="Anotada por engano: some de tudo">Excluir</button>` : ""}
         <button type="button" class="bt-contorno bt-reabrir" data-acao="reabrir">Reabrir</button>
       </li>`;
   }
@@ -642,7 +643,10 @@
 
   // ── ações na lista, no quadro e na triagem ────────────────────────
   function itemDe(id) { return loja.vista().itens.find(i => i.id === id); }
-  function nomeCurto(it) { return it.owner ? it.owner + (it.sub ? " › " + it.sub : "") : (it.titulo || "").split("\n")[0]; }
+  function nomeCurto(it) {
+    const t = (it.titulo || "").split("\n")[0];
+    return it.owner ? it.owner + (it.sub ? " › " + it.sub : (t ? ": " + t.slice(0, 40) : "")) : t;
+  }
 
   document.addEventListener("click", ev => {
     const bt = ev.target.closest("[data-acao]");
@@ -657,6 +661,11 @@
     if (a === "mais-feitas") { limiteFeitas += 100; desenhar(); return; }
     if (!id) return;
     if (a === "expandir") { alvo.classList.toggle("expandida"); return; }
+    if (a === "excluir") {
+      const h = loja.historico().find(i => i.id === id);
+      if (h) excluirItem(h);
+      return;
+    }
     if (a === "reabrir") {
       const h = loja.historico().find(i => i.id === id);
       fazer({ acao: "reabrir", id }, "Reaberta: " + (h ? nomeCurto(h) : "tarefa") + ". Está na triagem.");
@@ -751,10 +760,25 @@
   }
   $("#btLimparSel").addEventListener("click", () => { selecionados.clear(); desenhar(); });
 
-  // desfazer um pedido: reabre (vira "desfez" para a central) e fica como anotação na triagem
-  function desfazerPedido(titulo) {
-    const h = loja.historico().find(i => i.central && i.central.indexOf("pedido") === 0 && i.titulo === titulo);
-    if (h) fazer({ acao: "reabrir", id: h.id }, "Pedido cancelado. A anotação ficou na triagem.");
+  // desfazer um pedido: exclui (vira "desfez" para a central, ou some antes de a ponte levar)
+  function desfazerPedido(id) {
+    fazer({ acao: "excluir", id }, "Pedido cancelado.");
+  }
+
+  // excluir = anotada por engano: some das listas e do histórico. Desfazer traz de volta (sem o pedido, se era um).
+  function excluirItem(it) {
+    selecionados.delete(it.id);
+    const eraPedido = !!it.central;
+    fazer({ acao: "excluir", id: it.id }, "Excluída: " + nomeCurto(it) + (eraPedido ? " (pedido cancelado)" : ""), () => {
+      const r = fazer({ acao: "reabrir", id: it.id });
+      if (!r.ok) return;
+      if (it.estado === "feito") loja.executar({ acao: "concluir", id: it.id });           // volta ao histórico
+      else if (it.estado === "solto") loja.executar({ acao: "soltar", id: it.id, motivo: it.motivo });
+      else if (it.balde && it.balde !== "entrada") {
+        loja.executar({ acao: "atualizar", id: it.id, campos: { balde: it.balde, ordem: it.ordem_efetiva }, forcar: true });
+      }
+      desenhar();
+    });
   }
 
   // reabrir manda para a entrada; o "desfazer" devolve ao grupo e à posição de antes
@@ -787,6 +811,7 @@
     $("#dlgPainel").hidden = !doPainel;
     $("#dlgConcluir").hidden = doPainel && it.situacao === "a decidir";
     $("#dlgSoltar").hidden = false;
+    $("#dlgExcluir").hidden = doPainel;
     $("#dlgResponder").hidden = !(doPainel && (it.situacao === "a decidir" || /Pergunta do gerente:/.test(it.titulo || "")));
     preencherSubs($("#dlSubs"), it.owner);
     $("#dlgBaldes").innerHTML = DESTINOS.map(b =>
@@ -854,6 +879,12 @@
     $("#dlgItem").close("concluido");
     if (it.origem === "painel") { pedirCentral(it, "nota"); return; }
     fazer({ acao: "concluir", id: it.id }, "Concluída: " + nomeCurto(it), () => desfazerFechamento(it));
+  });
+  $("#dlgExcluir").addEventListener("click", () => {
+    if (!editando) return;
+    const it = editando;
+    $("#dlgItem").close("excluido");
+    excluirItem(it);
   });
   $("#dlgResponder").addEventListener("click", () => {
     if (!editando) return;
@@ -938,7 +969,7 @@
     p.innerHTML = capturaLiteral
       ? `Texto inteiro como descrição <u>ler owner</u>`
       : (chaveNome(r.owner) === chaveNome(OWNER_PAINEL)
-        ? `Vira <strong>pedido ao gerente</strong> (ele traz para você confirmar) <u>não ler</u>`
+        ? `Vira <strong>pedido ao gerente</strong> (fica em Aguardando até ele trazer de volta) <u>não ler</u>`
         : `Owner: <strong>${esc(r.owner)}</strong>${r.sub ? ` · Sub: <strong>${esc(r.sub)}</strong>` : ""} <u>não ler</u>`);
   }
   $("#inCaptura").addEventListener("input", desenharPrevia);
@@ -957,7 +988,7 @@
     if (pref.local) item.local = pref.local;
     const pedido = item.owner && chaveNome(item.owner) === chaveNome(OWNER_PAINEL);
     const res = pedido
-      ? fazer({ acao: "criar", item }, "Pedido enviado ao gerente. Ele traz para você confirmar.", () => desfazerPedido(item.titulo))
+      ? fazer({ acao: "criar", item }, "Pedido ao gerente: está em Aguardando.", () => desfazerPedido(res.item.id))
       : fazer({ acao: "criar", item }, "Anotada" + (item.owner ? " em " + item.owner : "") + ". Classifique na triagem.");
     if (res.ok) { inp.value = ""; capturaLiteral = false; desenharPrevia(); }
   });

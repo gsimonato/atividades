@@ -146,6 +146,8 @@ main { padding: 0 16px; }
 .item.feita.solta .cab { text-decoration: line-through; text-decoration-color: var(--linha); }
 .item.feita.expandida .desc { -webkit-line-clamp: unset; display: block; }
 .bt-reabrir { flex: none; padding: 6px 10px; font-size: .8rem; }
+.item.feita .bt-excluir { display: none; }
+.item.feita.expandida .bt-excluir { display: inline-block; color: var(--perigo); }
 .desc-cheia { color: var(--fraco); white-space: pre-wrap; font-size: .92rem; margin: 4px 0; overflow-wrap: anywhere; }
 
 /* arrastar */

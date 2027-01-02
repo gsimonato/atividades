@@ -5,12 +5,12 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.5.0";
+const ATIV_VERSAO = "0.6.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
 const LOCAIS  = ["qualquer", "casa", "escritorio"];
-const ESTADOS = ["aberto", "feito", "solto"];
+const ESTADOS = ["aberto", "feito", "solto", "excluido"];   // 0.6.0: excluido = anotado por engano (some de tudo; a linha fica)
 const ORIGENS = ["app", "telegram", "painel", "importacao"];
 const LIMITE_AGORA = 4;
 const OWNER_PAINEL = "GERENTE";       // 0.3.0: pendências do painel da central (ponte_central.py)
@@ -224,7 +224,7 @@ function motivoTriagem(item, hojeISO) {
 
 // Mesmo cálculo do STATUS PRAZO do RADAR, só para prazo real.
 function statusPrazo(item, hojeISO) {
-  if (item.estado !== "aberto") return item.estado === "feito" ? "Concluído" : "Solto";
+  if (item.estado !== "aberto") return item.estado === "feito" ? "Concluído" : item.estado === "solto" ? "Solto" : "Excluído";
   if (!ehDataISO(item.prazo)) return "Sem prazo";
   const diff = diasEntre(hojeISO, item.prazo);
   if (diff < 0) return "Atrasado";
@@ -288,7 +288,7 @@ function criar(estado, dados, ctx, opts) {
   const fechadoEm = textoCelula(dados.concluido_em);
   const motivoFechado = textoCelula(dados.motivo);
   delete dados.estado; delete dados.concluido_em; delete dados.motivo;
-  if (ESTADOS.indexOf(fechadoComo) < 0) throw erroAtiv("valor_invalido", "estado inválido: " + fechadoComo);
+  if (["aberto", "feito", "solto"].indexOf(fechadoComo) < 0) throw erroAtiv("valor_invalido", "estado inválido: " + fechadoComo);
   if (fechadoComo !== "aberto" && !ehDataISO(fechadoEm.slice(0, 10))) {
     throw erroAtiv("valor_invalido", "Item fechado precisa de concluido_em (AAAA-MM-DD).");
   }
@@ -317,9 +317,12 @@ function criar(estado, dados, ctx, opts) {
     item.concluido_em = fechadoEm;
     if (fechadoComo === "solto") item.motivo = motivoFechado;
   } else if (ehPedido(item)) {
-    // 0.5.0: "GERENTE: …" é um pedido do GS ao gerente (lembrete a confirmar). Vira recado e sai das listas.
-    item.estado = "feito";
-    item.concluido_em = ts;
+    // 0.5.0: "GERENTE: …" é um pedido do GS ao gerente (lembrete a confirmar). Vira recado.
+    // 0.6.0: fica aberto em Aguardando ("com o gerente") até o GS concluir; soltar ou excluir cancela.
+    if (item.balde === "entrada") {
+      item.balde = "aguardando";
+      item.ordem = fimDoBalde(estado, "aguardando", null);
+    }
     registrarAcao(estado, item, "pedido", (item.sub ? item.sub + ": " : "") + item.titulo, ctx);
   }
   estado.itens.push(item);
@@ -376,6 +379,8 @@ function fechar(estado, id, novoEstadoItem, texto, ctx) {
   if (novoEstadoItem === "solto") item.motivo = textoCelula(texto);
   else if (textoCelula(texto)) item.nota = item.nota ? item.nota + "\n" + textoCelula(texto) : textoCelula(texto);
   if (ehDoPainel(item)) registrarAcao(estado, item, novoEstadoItem === "feito" ? "feito" : "soltou", texto, ctx);
+  else if (item.central && novoEstadoItem === "solto") registrarAcao(estado, item, "desfez", item.central, ctx); // pedido cancelado
+  else if (item.central) item.central = "";       // pedido resolvido: o gerente trouxe e o GS concluiu
   estado.alterados.add(id);
   return item;
 }
@@ -394,6 +399,20 @@ function responder(estado, id, texto, ctx) {
 
 function concluir(estado, id, nota, ctx) { return fechar(estado, id, "feito", nota, ctx); }
 function soltar(estado, id, motivo, ctx) { return fechar(estado, id, "solto", motivo, ctx); }
+
+// 0.6.0: anotado por engano. Some das listas e do histórico (a linha fica na planilha com estado "excluido").
+// Pedido ainda com o gerente vira "desfez". Item do painel não se exclui: use Soltar.
+function excluir(estado, id, ctx) {
+  const item = acharItem(estado, id);
+  if (ehDoPainel(item)) throw erroAtiv("do_painel", "Este item vem do painel do gerente: use Soltar.");
+  if (item.estado === "excluido") throw erroAtiv("item_fechado", "Item já está excluído.");
+  if (item.central) registrarAcao(estado, item, "desfez", item.central, ctx);
+  item.estado = "excluido";
+  item.concluido_em = ctx.agora.toISOString();
+  item.atualizado_em = item.concluido_em;
+  estado.alterados.add(id);
+  return item;
+}
 
 function reabrir(estado, id, ctx) {
   const item = acharItem(estado, id);
@@ -419,7 +438,7 @@ function listar(estado, ctx, opts) {
   opts = opts || {};
   const hoje = dataISO(ctx.agora);
   const itens = estado.itens
-    .filter(i => opts.incluir_fechados || i.estado === "aberto")
+    .filter(i => i.estado !== "excluido" && (opts.incluir_fechados || i.estado === "aberto"))
     .map(i => vista(i, hoje));
   return {
     versao: ATIV_VERSAO,
@@ -435,7 +454,7 @@ function listar(estado, ctx, opts) {
 function listarOwners(itens) {
   const mapa = {};
   itens.forEach(i => {
-    if (!i.owner) return;
+    if (!i.owner || i.estado === "excluido") return;
     const k = chaveNome(i.owner);
     const o = mapa[k] || (mapa[k] = { owner: i.owner, subs: {}, abertos: 0 });
     if (i.estado === "aberto") o.abertos += 1;
@@ -586,6 +605,7 @@ function aplicarOp(estado, op, ctx) {
       case "concluir":  item = concluir(estado, textoCelula(op.id), op.nota, ctx); break;
       case "soltar":    item = soltar(estado, textoCelula(op.id), op.motivo, ctx); break;
       case "reabrir":   item = reabrir(estado, textoCelula(op.id), ctx); break;
+      case "excluir":   item = excluir(estado, textoCelula(op.id), ctx); break;
       case "responder": item = responder(estado, textoCelula(op.id), op.texto, ctx); break;
       default: throw erroAtiv("acao_desconhecida", "Ação desconhecida: " + (op && op.acao));
     }
