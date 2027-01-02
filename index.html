@@ -69,8 +69,11 @@
         <datalist id="dlSubs"></datalist>
       </div>
       <p id="dlgPainel" class="aviso-painel" hidden>Vem do painel do gerente: o texto, o prazo e o "meu ok" mudam lá.
-        Aqui você escolhe o grupo, a ordem e onde fazer. Concluir, soltar e responder viram recado para o gerente.</p>
+        Aqui você escolhe o grupo, a ordem, onde fazer e escreve as suas notas. Concluir, soltar e responder viram recado
+        para o gerente.</p>
       <label>Descrição<textarea name="titulo" rows="5" maxlength="5000" placeholder="o que fazer, nuances, lembretes"></textarea></label>
+      <label id="lblNota" hidden>Minhas notas <small>(só suas: o painel não mexe e o gerente não recebe)</small>
+        <textarea name="nota" rows="4" maxlength="5000" placeholder="lembretes, o que falta, com quem falar"></textarea></label>
       <div class="linha">
         <label>Área
           <select name="area"><option value="empresa">Empresa</option><option value="pessoal">Pessoal</option><option value="estudos">Estudos</option></select>

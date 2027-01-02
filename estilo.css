@@ -235,6 +235,7 @@ body.largo .topo, body.largo .captura, body.largo .filtros, body.largo .previa {
 .chip.painel { background: var(--pri-suave); color: var(--pri); font-weight: 600; }
 .chip.central { background: var(--hoje-bg); color: var(--hoje); font-weight: 600; }
 .dlg textarea[readonly], .dlg input[readonly] { opacity: .75; }
+.dlg label[hidden] { display: none; }
 .bt-grande { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--pri); font-size: 1rem; margin: 6px 0 4px; }
 @media (min-width: 900px) {
   .saltos { display: none; }

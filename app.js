@@ -761,7 +761,11 @@
     const f = $("#fItem");
     f.owner.value = it.owner || "";
     f.sub.value = it.sub || "";
-    f.titulo.value = (it.titulo || "") + (it.nota ? (it.titulo ? "\n\n" : "") + it.nota : "");
+    const ehPainel = it.origem === "painel";
+    // painel: a descrição vem de lá (travada) e as notas do GS ficam num campo só dele
+    f.titulo.value = ehPainel ? (it.titulo || "") : (it.titulo || "") + (it.nota ? (it.titulo ? "\n\n" : "") + it.nota : "");
+    f.nota.value = ehPainel ? (it.nota || "") : "";
+    $("#lblNota").hidden = !ehPainel;
     f.area.value = it.area;
     f.local.value = it.local;
     f.prazo.value = it.prazo || "";
@@ -808,6 +812,7 @@
     return {
       owner: f.owner.value, sub: f.sub.value, titulo: f.titulo.value,
       area: f.area.value, local: f.local.value, prazo: f.prazo.value, precisa_ok: f.precisa_ok.checked,
+      ...(editando && editando.origem === "painel" ? { nota: f.nota.value } : {}),
     };
   }
 
@@ -819,7 +824,7 @@
       const antes = editando[k] === undefined || editando[k] === null ? "" : editando[k];
       if (String(novos[k]).trim() !== String(antes).trim() || (extra && k in extra)) campos[k] = novos[k];
     });
-    if (editando.nota) { campos.titulo = novos.titulo; campos.nota = ""; }   // a nota da 0.1 entra na descrição
+    if (editando.nota && editando.origem !== "painel") { campos.titulo = novos.titulo; campos.nota = ""; }   // a nota da 0.1 entra na descrição
     if (!Object.keys(campos).length) return true;
     const r = fazer({ acao: "atualizar", id: editando.id, campos },
       textoOk || (extra && extra.balde ? NOMES[extra.balde] + ": " + nomeCurto(Object.assign({}, editando, novos)) : "Salvo."));
