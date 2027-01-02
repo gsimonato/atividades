@@ -33,7 +33,7 @@
     const avisar = opts.aoMudar || (() => {});
 
     const vazio = () => ({ config: { url: "", token: "" }, itens: [], fila: [], ultimaSync: "", erroSync: "",
-      versaoServidor: "", owners: [] });
+      versaoServidor: "", owners: [], fechados: [], historicoEm: "" });
     let d = vazio();
     try {
       const salvo = arm.ler(CHAVE);
@@ -51,13 +51,30 @@
 
     function estadoLocal() { return N.novoEstado(d.itens); }
 
+    // Reabrir um item que só está no histórico: ele volta para a cópia local antes.
+    function trazerDoHistorico(est, op) {
+      if (op.acao !== "reabrir" || est.itens.some(i => i.id === op.id)) return;
+      const h = (d.fechados || []).find(i => i.id === op.id);
+      if (h) est.itens.push(N.normalizarItem(h));
+    }
+
+    // Guarda no histórico os fechados da cópia local (a lista do servidor só traz abertos).
+    function guardarFechados(itens) {
+      const porId = {};
+      (d.fechados || []).forEach(i => { porId[i.id] = i; });
+      itens.forEach(i => { if (i.estado !== "aberto") porId[i.id] = i; });
+      d.fechados = Object.keys(porId).map(k => porId[k]);
+    }
+
     // Aplica uma operação na cópia local; se der certo, põe na fila.
     function executar(op) {
       op = Object.assign({ op_id: novoId() }, op);
       if (op.acao === "criar") op.item = Object.assign({ id: novoId() }, op.item);
       const est = estadoLocal();
+      trazerDoHistorico(est, op);
       const r = N.aplicarOp(est, op, ctx());
       if (!r.ok) return r;
+      if (op.acao === "reabrir") d.fechados = (d.fechados || []).filter(i => i.id !== op.id);
       d.itens = est.itens;
       d.fila.push(op);
       gravar();
@@ -110,8 +127,9 @@
           d.versaoServidor = l.versao || "0.1.0";
           d.owners = l.owners || [];
           // o que entrou na fila durante a chamada é reaplicado por cima da lista nova
+          guardarFechados(d.itens);
           const est = N.novoEstado(l.itens);
-          d.fila.forEach(op => N.aplicarOp(est, op, ctx()));
+          d.fila.forEach(op => { trazerDoHistorico(est, op); N.aplicarOp(est, op, ctx()); });
           d.itens = est.itens;
           d.ultimaSync = relogio().toISOString();
           if (!versaoOk(d.versaoServidor)) {
@@ -152,6 +170,32 @@
       return N.listar(estadoLocal(), ctx());
     }
 
+    // Histórico: concluídas e soltas. Vem do servidor (listar com fechados) e fica guardado no aparelho.
+    async function carregarHistorico() {
+      if (!d.config.url || !d.config.token) return { ok: false, motivo: "sem_config" };
+      try {
+        const l = await chamar({ acao: "listar", incluir_fechados: true });
+        if (!l.ok) return { ok: false, mensagem: l.erro && l.erro.mensagem };
+        const abertosAqui = new Set(d.itens.filter(i => i.estado === "aberto").map(i => i.id));
+        d.fechados = l.itens.filter(i => i.estado !== "aberto" && !abertosAqui.has(i.id));
+        d.historicoEm = relogio().toISOString();
+        gravar();
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, mensagem: e.message || "Sem conexão." };
+      }
+    }
+
+    // Fechados mais recentes primeiro (os da cópia local por cima dos do histórico).
+    function historico() {
+      const porId = {};
+      (d.fechados || []).forEach(i => { porId[i.id] = i; });
+      d.itens.forEach(i => { if (i.estado !== "aberto") porId[i.id] = i; else delete porId[i.id]; });
+      const est = N.novoEstado(Object.keys(porId).map(k => porId[k]));
+      return N.listar(est, ctx(), { incluir_fechados: true }).itens
+        .sort((a, b) => (b.concluido_em || "") < (a.concluido_em || "") ? -1 : (b.concluido_em || "") > (a.concluido_em || "") ? 1 : 0);
+    }
+
     // owners do servidor (inclui os de tarefas fechadas) + os da cópia local
     function owners() {
       const locais = N.listarOwners(d.itens);
@@ -170,7 +214,8 @@
     }
 
     return {
-      executar, sincronizar, testarConfig, configurar, vista, owners,
+      executar, sincronizar, testarConfig, configurar, vista, owners, carregarHistorico, historico,
+      get historicoEm() { return d.historicoEm; },
       get config() { return Object.assign({}, d.config); },
       get pendentes() { return d.fila.length; },
       get ultimaSync() { return d.ultimaSync; },

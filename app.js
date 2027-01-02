@@ -152,7 +152,8 @@
     $("#cMais").textContent = mais || "";
     $("#cQuadro").textContent = itens.length || "";
 
-    document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === pref.aba));
+    const abaNav = pref.aba === "feitas" ? "mais" : pref.aba;
+    document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === abaNav));
     document.querySelectorAll(".grupo").forEach(g => {
       g.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === pref[g.dataset.filtro]));
     });
@@ -184,13 +185,92 @@
       html += secao("Aguardando alguém", em("aguardando"), { balde: "aguardando", arrastavel: true, sempre: true });
       html += secao("Depois", em("depois"), { balde: "depois", arrastavel: true, sempre: true });
       html += secao("Algum dia", em("algum_dia"), { balde: "algum_dia", arrastavel: true, sempre: true });
+      html += `<button type="button" class="bt-contorno bt-historico" data-acao="ver-feitas">Feitas e soltas (histórico) →</button>`;
+    } else if (pref.aba === "feitas") {
+      html = desenharFeitas();
     } else {
       html = desenharQuadro(itens, v);
     }
-    if (itens.length !== todos.length && pref.aba !== "triagem") {
+    if (itens.length !== todos.length && pref.aba !== "triagem" && pref.aba !== "feitas") {
       html += `<p class="fraco filtro-aviso">Filtro ligado: ${todos.length - itens.length} tarefa(s) escondida(s).</p>`;
     }
     main.innerHTML = html;
+  }
+
+  // ── histórico: feitas e soltas, por semana ─────────────────────────
+  let limiteFeitas = 100;
+  let buscandoHistorico = false;
+  // concluido_em: data pura (importação) ou carimbo UTC do app → dia no fuso do aparelho
+  function diaLocal(s) {
+    s = String(s || "");
+    if (s.length > 10) { const d = new Date(s); return isNaN(d) ? s.slice(0, 10) : dataISO(d); }
+    return s;
+  }
+  function dataLonga(iso) { const [a, m, d] = iso.split("-"); return d + "/" + m + "/" + a; }
+
+  function nomeSemana(seg, segHoje) {
+    const dias = diasEntre(seg, segHoje);
+    if (dias === 0) return "Esta semana";
+    if (dias === 7) return "Semana passada";
+    return "Semana de " + (dias < 180 ? dataCurta(seg) : dataLonga(seg));
+  }
+
+  function cartaoFeito(i) {
+    const quando = diaLocal(i.concluido_em);
+    const q = ehDataISO(quando) ? dataCurta(quando) : "";
+    const chip = i.estado === "feito"
+      ? `<span class="chip ok">feita ${q}</span>`
+      : `<span class="chip">solta ${q}${i.motivo ? " · " + esc(i.motivo) : ""}</span>`;
+    const desc = (i.titulo || "") + (i.nota ? (i.titulo ? "\n" : "") + i.nota : "");
+    return `
+      <li class="item feita${i.estado === "solto" ? " solta" : ""}" data-id="${esc(i.id)}">
+        <button type="button" class="corpo" data-acao="expandir">
+          <div class="cab">${rotulo(i)}</div>
+          ${desc ? `<div class="desc">${esc(desc)}</div>` : ""}
+          <div class="meta">${chip}${!pref.area ? `<span class="chip">${esc(NOMES[i.area])}</span>` : ""}</div>
+        </button>
+        <button type="button" class="bt-contorno bt-reabrir" data-acao="reabrir">Reabrir</button>
+      </li>`;
+  }
+
+  function desenharFeitas() {
+    const todas = filtrar(loja.historico());
+    const segHoje = segundaDaSemana(dataISO(new Date()));
+    let html = `<div class="feitas-topo">
+        <button type="button" class="bt-contorno" data-acao="voltar-mais">← Mais</button>
+        <span class="fraco">${buscandoHistorico ? "buscando na planilha…" : loja.historicoEm ? "planilha lida às " + horaCurta(loja.historicoEm) : ""}</span>
+      </div>`;
+    if (!todas.length) {
+      return html + `<div class="vazio"><strong>Nada no histórico${pref.owner || pref.area ? " com este filtro" : ""}</strong>` +
+        `O que você concluir ou soltar aparece aqui.</div>`;
+    }
+    const grupos = [];
+    todas.slice(0, limiteFeitas).forEach(i => {
+      const d = diaLocal(i.concluido_em);
+      const seg = ehDataISO(d) ? segundaDaSemana(d) : "";
+      let g = grupos[grupos.length - 1];
+      if (!g || g.seg !== seg) grupos.push(g = { seg, itens: [] });
+      g.itens.push(i);
+    });
+    grupos.forEach(g => {
+      const feitas = g.itens.filter(i => i.estado === "feito").length;
+      html += `<h2 class="secao">${esc(g.seg ? nomeSemana(g.seg, segHoje) : "Sem data")} <span class="n">${feitas} feita(s)` +
+        `${g.itens.length > feitas ? " · " + (g.itens.length - feitas) + " solta(s)" : ""}</span></h2>` +
+        `<ul class="lista">${g.itens.map(cartaoFeito).join("")}</ul>`;
+    });
+    if (todas.length > limiteFeitas) {
+      html += `<button type="button" class="bt-contorno bt-historico" data-acao="mais-feitas">Mostrar mais (${todas.length - limiteFeitas})</button>`;
+    }
+    return html;
+  }
+
+  async function abrirFeitas() {
+    pref.aba = "feitas"; gravarPref(); limiteFeitas = 100;
+    buscandoHistorico = true; desenhar(); window.scrollTo(0, 0);
+    const r = await loja.carregarHistorico();
+    buscandoHistorico = false;
+    if (!r.ok && r.motivo !== "sem_config") avisar("Não consegui ler o histórico da planilha: " + (r.mensagem || "sem conexão") + ". Mostrando o guardado no aparelho.");
+    if (pref.aba === "feitas" && !arrastando) desenhar();
   }
 
   // ── filtro por owner e listas de sugestão ─────────────────────────
@@ -499,7 +579,16 @@
     const id = alvo && alvo.dataset.id;
     const a = bt.dataset.acao;
     if (a === "recomecar-triagem") { triagemPular = new Set(); desenhar(); return; }
+    if (a === "ver-feitas") { abrirFeitas(); return; }
+    if (a === "voltar-mais") { pref.aba = "mais"; gravarPref(); desenhar(); window.scrollTo(0, 0); return; }
+    if (a === "mais-feitas") { limiteFeitas += 100; desenhar(); return; }
     if (!id) return;
+    if (a === "expandir") { alvo.classList.toggle("expandida"); return; }
+    if (a === "reabrir") {
+      const h = loja.historico().find(i => i.id === id);
+      fazer({ acao: "reabrir", id }, "Reaberta: " + (h ? nomeCurto(h) : "tarefa") + ". Está na triagem.");
+      return;
+    }
     const it = itemDe(id);
     if (!it) return;
     if (a === "concluir") {
@@ -752,5 +841,5 @@
 
   desenhar();
   if (!loja.configurado) abrirConfig();
-  else sincronizar();
+  else { sincronizar(); if (pref.aba === "feitas") abrirFeitas(); }
 })();

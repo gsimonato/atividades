@@ -119,6 +119,14 @@ main { padding: 0 16px; }
 .item.compacto { padding: 8px 10px; gap: 8px; }
 .item.compacto .desc { -webkit-line-clamp: 1; }
 .item.compacto .feito { width: 20px; height: 20px; }
+/* histórico */
+.bt-historico { display: block; width: 100%; margin: 18px 0 8px; }
+.feitas-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 2px; }
+.item.feita { align-items: center; }
+.item.feita .cab { color: var(--fraco); }
+.item.feita.solta .cab { text-decoration: line-through; text-decoration-color: var(--linha); }
+.item.feita.expandida .desc { -webkit-line-clamp: unset; display: block; }
+.bt-reabrir { flex: none; padding: 6px 10px; font-size: .8rem; }
 .desc-cheia { color: var(--fraco); white-space: pre-wrap; font-size: .92rem; margin: 4px 0; overflow-wrap: anywhere; }
 
 /* arrastar */

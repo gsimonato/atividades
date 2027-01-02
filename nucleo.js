@@ -5,13 +5,13 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.2.0";
+const ATIV_VERSAO = "0.2.1";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
 const LOCAIS  = ["qualquer", "casa", "escritorio"];
 const ESTADOS = ["aberto", "feito", "solto"];
-const ORIGENS = ["app", "telegram", "painel"];
+const ORIGENS = ["app", "telegram", "painel", "importacao"];
 const LIMITE_AGORA = 4;
 const DIAS_EM_BREVE = 3;
 
@@ -271,6 +271,15 @@ function criar(estado, dados, ctx, opts) {
   let origem = textoCelula(dados.origem) || "app";
   delete dados.origem;
   if (ORIGENS.indexOf(origem) < 0) throw erroAtiv("valor_invalido", "origem inválida: " + origem);
+  // 0.2.1: importar o histórico já fechado (estado feito/solto com a data em que fechou)
+  const fechadoComo = textoCelula(dados.estado) || "aberto";
+  const fechadoEm = textoCelula(dados.concluido_em);
+  const motivoFechado = textoCelula(dados.motivo);
+  delete dados.estado; delete dados.concluido_em; delete dados.motivo;
+  if (ESTADOS.indexOf(fechadoComo) < 0) throw erroAtiv("valor_invalido", "estado inválido: " + fechadoComo);
+  if (fechadoComo !== "aberto" && !ehDataISO(fechadoEm.slice(0, 10))) {
+    throw erroAtiv("valor_invalido", "Item fechado precisa de concluido_em (AAAA-MM-DD).");
+  }
 
   const campos = validarCampos(dados, false);
   if (id) {
@@ -279,7 +288,7 @@ function criar(estado, dados, ctx, opts) {
   } else {
     id = ctx.gerarId();
   }
-  if (campos.balde === "agora") checarLimiteAgora(estado, null, opts.forcar);
+  if (campos.balde === "agora" && fechadoComo === "aberto") checarLimiteAgora(estado, null, opts.forcar);
   canonizar(estado, campos, null, "");
   if (campos.ordem === undefined || campos.ordem === null) campos.ordem = fimDoBalde(estado, campos.balde, null);
   checarVazio(campos);
@@ -291,6 +300,11 @@ function criar(estado, dados, ctx, opts) {
     balde_desde: dataISO(ctx.agora),
     concluido_em: "", motivo: "", escorregou: 0,
   }));
+  if (fechadoComo !== "aberto") {
+    item.estado = fechadoComo;
+    item.concluido_em = fechadoEm;
+    if (fechadoComo === "solto") item.motivo = motivoFechado;
+  }
   estado.itens.push(item);
   estado.alterados.add(id);
   return item;
