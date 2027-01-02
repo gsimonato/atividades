@@ -5,7 +5,7 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.2.1";
+const ATIV_VERSAO = "0.3.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
@@ -13,6 +13,8 @@ const LOCAIS  = ["qualquer", "casa", "escritorio"];
 const ESTADOS = ["aberto", "feito", "solto"];
 const ORIGENS = ["app", "telegram", "painel", "importacao"];
 const LIMITE_AGORA = 4;
+const OWNER_PAINEL = "GERENTE";       // 0.3.0: pendências do painel da central (ponte_central.py)
+const TRAVADOS_PAINEL = ["owner", "sub", "titulo", "prazo", "precisa_ok"];
 const DIAS_EM_BREVE = 3;
 
 // Ordem das colunas da aba ITENS (o api.js lê pelo cabeçalho, então a ordem
@@ -318,6 +320,14 @@ function atualizar(estado, id, campos, ctx, opts) {
   }
   const limpos = validarCampos(campos, true);
   const hoje = dataISO(ctx.agora);
+  if (ehDoPainel(item)) {
+    TRAVADOS_PAINEL.forEach(c => {
+      if (c in limpos && limpos[c] !== item[c]) {
+        throw erroAtiv("do_painel", "Este item vem do painel do gerente: texto, prazo e \"meu ok\" mudam lá.");
+      }
+      delete limpos[c];
+    });
+  }
   canonizar(estado, limpos, id, item.owner);
 
   if ("balde" in limpos) {
@@ -337,6 +347,7 @@ function atualizar(estado, id, campos, ctx, opts) {
 
 function fechar(estado, id, novoEstadoItem, texto, ctx) {
   const item = acharItem(estado, id);
+  if (ehDoPainel(item)) throw erroAtiv("do_painel", "Item do painel do gerente: por enquanto, feche com o gerente.");
   if (item.estado !== "aberto") throw erroAtiv("item_fechado", "Item já está " + item.estado + ".");
   item.estado = novoEstadoItem;
   item.concluido_em = ctx.agora.toISOString();
@@ -352,6 +363,7 @@ function soltar(estado, id, motivo, ctx) { return fechar(estado, id, "solto", mo
 
 function reabrir(estado, id, ctx) {
   const item = acharItem(estado, id);
+  if (ehDoPainel(item)) throw erroAtiv("do_painel", "Item do painel do gerente: ele reabre sozinho se voltar ao painel.");
   if (item.estado === "aberto") throw erroAtiv("item_aberto", "Item já está aberto.");
   item.estado = "aberto";
   item.ordem = fimDoBalde(estado, "entrada", id);
@@ -395,6 +407,77 @@ function listarOwners(itens) {
     abertos: mapa[k].abertos,
     subs: Object.keys(mapa[k].subs).map(s => mapa[k].subs[s]).sort(cmp),
   })).sort((a, b) => b.abertos - a.abertos || cmp(a.owner, b.owner));
+}
+
+// ── painel do gerente (0.3.0) ─────────────────────────────────────
+// A ponte_central.py lê o PAINEL.md e manda:
+//   abertos: [{n, texto, prazo, precisa_ok, balde, local}]  (pendências do GS; balde/local só valem ao criar)
+//   fechados: [{n, data, descartada}]                       (tabela "Fechadas")
+//   outros: ["96", ...]                                     (abertas de outro responsável)
+// O texto, o prazo e o "meu ok" são da central; grupo, ordem, local e área são do GS.
+function ehDoPainel(item) { return item.origem === "painel"; }
+
+function sincronizarPainel(estado, dados, ctx) {
+  if (!dados || !Array.isArray(dados.abertos)) throw erroAtiv("dados_invalidos", "abertos deve ser uma lista.");
+  const hoje = dataISO(ctx.agora), ts = ctx.agora.toISOString();
+  const r = { novos: 0, atualizados: 0, fechados: 0, reabertos: 0 };
+  const porRef = {};
+  estado.itens.forEach(i => { if (ehDoPainel(i)) porRef[i.ref] = i; });
+  const refDe = x => {
+    const ref = textoCelula(x);
+    if (!/^\d{1,6}$/.test(ref)) throw erroAtiv("valor_invalido", "Nº do painel inválido: " + ref);
+    return ref;
+  };
+  const vistos = new Set();
+  dados.abertos.forEach(p => {
+    const ref = refDe(p.n);
+    if (vistos.has(ref)) return;
+    vistos.add(ref);
+    const prazo = ehDataISO(textoCelula(p.prazo)) ? textoCelula(p.prazo) : "";
+    const campos = { titulo: textoCelula(p.texto).slice(0, 5000), prazo, precisa_ok: !!p.precisa_ok };
+    let it = porRef[ref];
+    if (!it) {
+      if (estado.itens.some(i => i.id === "painel-" + ref)) throw erroAtiv("id_repetido", "Já existe item painel-" + ref);
+      const balde = BALDES.indexOf(p.balde) >= 0 ? p.balde : "entrada";
+      const novo = { owner: OWNER_PAINEL, sub: "Nº " + ref };
+      canonizar(estado, novo, null, "");
+      it = normalizarItem(Object.assign({}, campos, novo, {
+        id: "painel-" + ref, area: "empresa", balde, local: LOCAIS.indexOf(p.local) >= 0 ? p.local : "qualquer",
+        origem: "painel", ref, estado: "aberto", criado_em: ts, atualizado_em: ts, balde_desde: hoje,
+        ordem: fimDoBalde(estado, balde, null),
+      }));
+      estado.itens.push(it);
+      porRef[ref] = it;
+      estado.alterados.add(it.id);
+      r.novos++;
+      return;
+    }
+    let mudou = false;
+    if (it.estado !== "aberto") {                 // voltou para "Abertas" no painel
+      it.estado = "aberto"; it.concluido_em = ""; it.motivo = "";
+      it.balde = "entrada"; it.balde_desde = hoje; it.ordem = fimDoBalde(estado, "entrada", it.id);
+      r.reabertos++; mudou = true;
+    }
+    Object.keys(campos).forEach(c => { if (it[c] !== campos[c]) { it[c] = campos[c]; mudou = true; } });
+    if (mudou) { it.atualizado_em = ts; estado.alterados.add(it.id); r.atualizados++; }
+  });
+  const fechar = (it, comoSolto, data, motivo) => {
+    it.estado = comoSolto ? "solto" : "feito";
+    it.concluido_em = ehDataISO(textoCelula(data)) ? textoCelula(data) : ts;
+    it.motivo = comoSolto ? motivo : "";
+    it.atualizado_em = ts;
+    estado.alterados.add(it.id);
+    r.fechados++;
+  };
+  (dados.fechados || []).forEach(f => {
+    const ref = refDe(f.n), it = porRef[ref];
+    if (it && it.estado === "aberto" && !vistos.has(ref)) fechar(it, !!f.descartada, f.data, "descartada no painel");
+  });
+  (dados.outros || []).forEach(n => {
+    const ref = refDe(n), it = porRef[ref];
+    if (it && it.estado === "aberto" && !vistos.has(ref)) fechar(it, true, "", "passou para outro responsável no painel");
+  });
+  return r;
 }
 
 // Texto rápido → {owner, sub, descricao}.  "1480 / 4º pav: conferir furos"
@@ -452,5 +535,6 @@ if (typeof module !== "undefined") {
     normalizarItem, validarCampos, novoEstado,
     motivoTriagem, statusPrazo, listar, aplicarOp, processarLote,
     ordemEfetiva, lerCaptura, listarOwners, chaveNome,
+    sincronizarPainel, ehDoPainel, OWNER_PAINEL,
   };
 }

@@ -226,6 +226,11 @@ body.largo .topo, body.largo .captura, body.largo .filtros, body.largo .previa {
 .cfg-abas button { border: 0; background: transparent; padding: 8px 14px; color: var(--fraco); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .cfg-abas button.on { color: var(--pri); font-weight: 700; border-bottom-color: var(--pri); }
 .cfg-painel[hidden] { display: none; }
+.aviso-painel { background: var(--pri-suave); color: var(--pri); border-radius: 10px; padding: 8px 10px; font-size: .85rem; margin: 0 0 6px; }
+.aviso-painel[hidden] { display: none; }
+.ponte-info { margin: 2px 0 6px; }
+.chip.painel { background: var(--pri-suave); color: var(--pri); font-weight: 600; }
+.dlg textarea[readonly], .dlg input[readonly] { opacity: .75; }
 .bt-grande { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--pri); font-size: 1rem; margin: 6px 0 4px; }
 @media (min-width: 900px) {
   .saltos { display: none; }

@@ -67,6 +67,8 @@
         <label>Sub <small>(pavimento, grupo)</small><input name="sub" list="dlSubs" maxlength="80" autocomplete="off"></label>
         <datalist id="dlSubs"></datalist>
       </div>
+      <p id="dlgPainel" class="aviso-painel" hidden>Vem do painel do gerente: o texto, o prazo e o "meu ok" mudam lá.
+        Aqui você escolhe o grupo, a ordem e onde fazer. Para fechar, fale com o gerente.</p>
       <label>Descrição<textarea name="titulo" rows="5" maxlength="5000" placeholder="o que fazer, nuances, lembretes"></textarea></label>
       <div class="linha">
         <label>Área
@@ -126,6 +128,7 @@
       <label>URL<input name="url" type="url" inputmode="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>
       <label>Token<input name="token" type="password" required autocomplete="off"></label>
       <p id="cfgMsg" class="fraco" role="status"></p>
+      <p id="cfgPonte" class="fraco"></p>
       <div class="acoes">
         <button type="button" id="cfgEsquecer" class="bt-leve">Esquecer neste aparelho</button>
         <span class="espaco"></span>

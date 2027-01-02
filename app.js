@@ -99,6 +99,7 @@
     else if (i.status_prazo === "Hoje") c.push(`<span class="chip hoje">Prazo hoje</span>`);
     else if (i.status_prazo === "Em breve") c.push(`<span class="chip breve">Prazo ${dataCurta(i.prazo)}</span>`);
     else if (i.prazo) c.push(`<span class="chip">Prazo ${dataCurta(i.prazo)}</span>`);
+    if (i.origem === "painel") c.push(`<span class="chip painel" title="Vem do painel do gerente">painel</span>`);
     if (i.precisa_ok) c.push(`<span class="chip ok">meu ok</span>`);
     if (i.local !== "qualquer") c.push(`<span class="chip">${esc(NOMES[i.local])}</span>`);
     if (o.compacto) return c.join("");
@@ -206,7 +207,16 @@
     } else if (comFiltro && pref.aba !== "triagem" && pref.aba !== "feitas") {
       html += `<p class="fraco filtro-aviso">Filtro ligado: ${todos.length - itens.length} tarefa(s) escondida(s).</p>`;
     }
+    if (pref.owner && chaveNome(pref.owner) === chaveNome(OWNER_PAINEL)) html = `<p class="fraco ponte-info">${esc(textoPonte())}</p>` + html;
     main.innerHTML = html;
+  }
+
+  function textoPonte() {
+    const p = loja.ponte;
+    if (!p || !p.quando) return "Painel do gerente: ainda não sincronizado pela ponte.";
+    const d = new Date(p.quando);
+    const q = dataCurta(dataISO(d)) + " " + horaCurta(p.quando);
+    return "Painel do gerente · última sincronização: " + q + (p.maquina ? " (" + p.maquina + ")" : "");
   }
 
   // ── histórico: feitas e soltas, por semana ─────────────────────────
@@ -646,7 +656,9 @@
     }
     const it = itemDe(id);
     if (!it) return;
-    if (a === "selecionar") {
+    if (a === "selecionar" && it.origem === "painel") {
+      avisar("Item do painel do gerente: por enquanto, feche com o gerente.");
+    } else if (a === "selecionar") {
       if (selecionados.has(id)) selecionados.delete(id); else selecionados.add(id);
       alvo.classList.toggle("sel", selecionados.has(id));
       bt.setAttribute("aria-pressed", selecionados.has(id));
@@ -710,6 +722,12 @@
     f.local.value = it.local;
     f.prazo.value = it.prazo || "";
     f.precisa_ok.checked = !!it.precisa_ok;
+    const doPainel = it.origem === "painel";
+    ["owner", "sub", "titulo", "prazo"].forEach(n => { f[n].readOnly = doPainel; });
+    f.precisa_ok.disabled = doPainel;
+    $("#dlgPainel").hidden = !doPainel;
+    $("#dlgConcluir").hidden = doPainel;
+    $("#dlgSoltar").hidden = doPainel;
     preencherSubs($("#dlSubs"), it.owner);
     $("#dlgBaldes").innerHTML = DESTINOS.map(b =>
       `<button type="button" data-balde="${b}" class="${it.balde === b ? "atual" : ""}">${NOMES[b]}</button>`).join("");
@@ -869,6 +887,7 @@
     const c = loja.config;
     f.url.value = c.url; f.token.value = c.token;
     $("#cfgMsg").textContent = loja.erroSync ? "Último erro: " + loja.erroSync : "";
+    $("#cfgPonte").textContent = loja.ponte ? textoPonte() : "";
     esquecerArmado = false;
     $("#dlgConfig").showModal();
   }
