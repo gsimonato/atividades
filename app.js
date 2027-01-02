@@ -400,7 +400,8 @@
 
   // ── quadro (kanban) ───────────────────────────────────────────────
   function desenharQuadro(itens, v) {
-    const saltos = COLUNAS.map(b => `<button type="button" data-saltar="${b}">${NOMES[b]}</button>`).join("");
+    const vazia = b => !itens.some(i => i.balde === b);
+    const saltos = COLUNAS.map(b => `<button type="button" data-saltar="${b}"${vazia(b) ? ' class="vazio"' : ""}>${NOMES[b]}</button>`).join("");
     const cols = COLUNAS.map(b => {
       const doBalde = itens.filter(i => i.balde === b).sort(porOrdem);
       const totalAgora = v.itens.filter(i => i.balde === "agora").length + "/" + v.limite_agora;
@@ -425,7 +426,7 @@
       } else {
         corpo = doBalde.map(i => cartao(i, { compacto: true, arrastavel: true })).join("");
       }
-      return `<section class="coluna" data-col="${b}">
+      return `<section class="coluna${doBalde.length ? "" : " vazia"}" data-col="${b}" title="${doBalde.length ? "" : NOMES[b] + ": vazio"}">
           <header><span>${NOMES[b]}</span><span class="n">${n}</span></header>
           <ul class="lista" data-soltar data-balde="${b}">${corpo}</ul>
         </section>`;
@@ -435,7 +436,7 @@
       historicoEmDia();
       const hist = filtrar(loja.historico());
       const MAX = 30;
-      colHist = `<section class="coluna coluna-hist" data-col="feitas">
+      colHist = `<section class="coluna coluna-hist${hist.length ? "" : " vazia"}" data-col="feitas">
           <header><span>Feitas</span><span class="n">${hist.length}</span></header>
           <ul class="lista">${hist.slice(0, MAX).map(i => cartaoFeito(i, { compacto: true })).join("") ||
             `<li class="fraco" style="list-style:none;padding:6px">${buscandoHistorico ? "buscando…" : "nada ainda"}</li>`}</ul>

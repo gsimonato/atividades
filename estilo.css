@@ -240,6 +240,13 @@ body.largo .topo, body.largo .captura, body.largo .filtros, body.largo .previa {
   .quadro { scroll-snap-type: none; }
   .coluna { flex: 1 0 230px; }
 }
+/* grupo vazio no quadro: faixa estreita com o nome na vertical (continua recebendo o arraste) */
+.coluna.vazia { flex: 0 0 44px; min-width: 44px; padding: 8px 4px; align-items: center; scroll-snap-align: none; }
+.coluna.vazia > header { writing-mode: vertical-rl; padding: 4px 0; gap: 8px; justify-content: flex-start; color: var(--fraco); }
+.coluna.vazia .lista { width: 100%; }
+.coluna.vazia .lista > li:not(.marca) { display: none; }
+body.arrastando .coluna.vazia { flex-basis: 96px; min-width: 96px; }
+.saltos button.vazio { opacity: .45; }
 
 /* triagem */
 .triagem-cartao {
