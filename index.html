@@ -19,6 +19,7 @@
       <span class="ponto" aria-hidden="true"></span><span id="txtSync">—</span>
     </button>
     <button id="btConcluirSel" class="bt-sel" type="button" hidden>✓ Concluir<span class="longo"> selecionados</span> (<span id="nSel">0</span>)</button>
+    <button id="btMoverSel" class="bt-sel bt-mover" type="button" hidden>⇄ Mover<span class="longo"> selecionados</span></button>
     <button id="btLimparSel" class="icone-bt" type="button" hidden title="Limpar seleção" aria-label="Limpar seleção">✕</button>
     <button id="btConfig" class="icone-bt" type="button" title="Configuração" aria-label="Configuração">⚙</button>
   </header>
@@ -95,6 +96,15 @@
         <button value="cancelar" type="submit" class="bt-leve" formnovalidate>Cancelar</button>
         <button value="salvar" type="submit" class="bt-pri" id="dlgSalvar">Salvar</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgMover" class="dlg">
+    <form method="dialog">
+      <p><strong id="dlgMoverTit">Mover para</strong></p>
+      <p class="fraco">Vão para o fim do grupo, na ordem em que estão.</p>
+      <div class="baldes" id="dlgMoverBaldes"></div>
+      <div class="acoes"><span class="espaco"></span><button value="cancelar" class="bt-leve">Cancelar</button></div>
     </form>
   </dialog>
 

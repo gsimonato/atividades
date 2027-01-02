@@ -72,12 +72,15 @@ button { cursor: pointer; }
   padding: 7px 12px; border-radius: 999px; white-space: nowrap;
 }
 .bt-sel[hidden] { display: none; }
+.bt-sel.bt-mover { background: var(--pri); color: var(--pri-texto); }
 .topo { min-width: 0; }
 .topo h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sync { white-space: nowrap; }
 @media (max-width: 600px) {
   .bt-sel .longo { display: none; }
   body.selecionando #txtSync { display: none; }
+  body.selecionando .topo h1 { display: none; }
+  body.selecionando .sync { margin-right: auto; }
 }
 .icone-bt[hidden] { display: none; }
 .icone-bt { border: 0; background: transparent; font-size: 1.2rem; padding: 6px 8px; border-radius: 8px; color: var(--fraco); }

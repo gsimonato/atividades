@@ -656,9 +656,7 @@
     }
     const it = itemDe(id);
     if (!it) return;
-    if (a === "selecionar" && it.origem === "painel") {
-      avisar("Item do painel do gerente: por enquanto, feche com o gerente.");
-    } else if (a === "selecionar") {
+    if (a === "selecionar") {
       if (selecionados.has(id)) selecionados.delete(id); else selecionados.add(id);
       alvo.classList.toggle("sel", selecionados.has(id));
       bt.setAttribute("aria-pressed", selecionados.has(id));
@@ -686,6 +684,7 @@
     const n = selecionados.size;
     $("#btConcluirSel").hidden = !n;
     $("#btLimparSel").hidden = !n;
+    $("#btMoverSel").hidden = !n;
     $("#nSel").textContent = n;
     document.body.classList.toggle("selecionando", n > 0);
   }
@@ -693,13 +692,54 @@
   $("#btConcluirSel").addEventListener("click", () => {
     const itens = [...selecionados].map(itemDe).filter(Boolean);
     selecionados.clear();
-    const feitos = itens.filter(it => loja.executar({ acao: "concluir", id: it.id }).ok);
+    const doPainel = itens.filter(it => it.origem === "painel");
+    const feitos = itens.filter(it => it.origem !== "painel" && loja.executar({ acao: "concluir", id: it.id }).ok);
     desenhar();
+    const resto = doPainel.length ? " · " + doPainel.length + " do painel ficaram (fecham com o gerente)" : "";
     if (feitos.length) {
-      avisar((feitos.length === 1 ? "Concluída: " + nomeCurto(feitos[0]) : feitos.length + " tarefas concluídas"),
+      avisar((feitos.length === 1 ? "Concluída: " + nomeCurto(feitos[0]) : feitos.length + " tarefas concluídas") + resto,
         "Desfazer", () => feitos.forEach(desfazerFechamento), 8000);
+    } else if (doPainel.length) {
+      avisar("Itens do painel do gerente fecham com o gerente.");
     }
   });
+
+  // mover selecionados: um grupo para todos, no fim dele, mantendo a ordem em que estavam
+  $("#btMoverSel").addEventListener("click", () => {
+    const n = selecionados.size;
+    $("#dlgMoverTit").textContent = "Mover " + (n === 1 ? "1 tarefa" : n + " tarefas") + " para";
+    $("#dlgMoverBaldes").innerHTML = ["entrada"].concat(DESTINOS).map(b =>
+      `<button type="button" data-balde="${b}">${b === "entrada" ? "Triagem" : NOMES[b]}</button>`).join("");
+    $("#dlgMover").showModal();
+  });
+  $("#dlgMoverBaldes").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-balde]");
+    if (!b) return;
+    $("#dlgMover").close();
+    moverSelecionados(b.dataset.balde, false);
+  });
+
+  function moverSelecionados(balde, forcar) {
+    const itens = [...selecionados].map(itemDe).filter(Boolean)
+      .sort((x, y) => COLUNAS.indexOf(x.balde) - COLUNAS.indexOf(y.balde) || x.ordem_efetiva - y.ordem_efetiva);
+    const mover = itens.filter(i => i.balde !== balde);
+    if (!mover.length) { avisar("Já estão em " + (balde === "entrada" ? "Triagem" : NOMES[balde]) + "."); return; }
+    if (balde === "agora" && !forcar) {
+      const v = loja.vista();
+      const total = v.itens.filter(i => i.balde === "agora").length + mover.length;
+      if (total > v.limite_agora) {
+        avisar("Agora ficaria com " + total + " (limite " + v.limite_agora + ").", "Pôr mesmo assim", () => moverSelecionados(balde, true), 8000);
+        return;
+      }
+    }
+    const antes = mover.map(i => ({ id: i.id, balde: i.balde, ordem: i.ordem_efetiva }));
+    const ok = mover.filter(i => loja.executar({ acao: "atualizar", id: i.id, campos: { balde }, forcar: true }).ok).length;
+    selecionados.clear();
+    desenhar();
+    avisar((ok === 1 ? "1 tarefa" : ok + " tarefas") + " → " + (balde === "entrada" ? "Triagem" : NOMES[balde]), "Desfazer", () => {
+      antes.forEach(a => loja.executar({ acao: "atualizar", id: a.id, campos: { balde: a.balde, ordem: a.ordem }, forcar: true }));
+    }, 8000);
+  }
   $("#btLimparSel").addEventListener("click", () => { selecionados.clear(); desenhar(); });
 
   // reabrir manda para a entrada; o "desfazer" devolve ao grupo e à posição de antes
