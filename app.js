@@ -209,6 +209,11 @@
       html += `<p class="fraco filtro-aviso">Filtro ligado: ${todos.length - itens.length} tarefa(s) escondida(s).</p>`;
     }
     if (pref.owner && chaveNome(pref.owner) === chaveNome(OWNER_PAINEL)) html = `<p class="fraco ponte-info">${esc(textoPonte())}</p>` + html;
+    const pend = respostasPendentes(novoEstado(todos));
+    if (pend.length && ["agora", "triagem"].includes(pref.aba) || pend.length && pref.owner && chaveNome(pref.owner) === chaveNome(OWNER_PAINEL)) {
+      html = `<div class="lembrete"><strong>Falta o "respondi"</strong> · ${pend.map(i => "Nº " + esc(i.ref)).join(", ")}: ` +
+        `você respondeu ao gerente e vale quando disser "respondi" na conversa dele.</div>` + html;
+    }
     main.innerHTML = html;
   }
 
@@ -746,6 +751,12 @@
   }
   $("#btLimparSel").addEventListener("click", () => { selecionados.clear(); desenhar(); });
 
+  // desfazer um pedido: reabre (vira "desfez" para a central) e fica como anotação na triagem
+  function desfazerPedido(titulo) {
+    const h = loja.historico().find(i => i.central && i.central.indexOf("pedido") === 0 && i.titulo === titulo);
+    if (h) fazer({ acao: "reabrir", id: h.id }, "Pedido cancelado. A anotação ficou na triagem.");
+  }
+
   // reabrir manda para a entrada; o "desfazer" devolve ao grupo e à posição de antes
   function desfazerFechamento(it) {
     const r = fazer({ acao: "reabrir", id: it.id });
@@ -926,7 +937,9 @@
     p.classList.toggle("off", capturaLiteral);
     p.innerHTML = capturaLiteral
       ? `Texto inteiro como descrição <u>ler owner</u>`
-      : `Owner: <strong>${esc(r.owner)}</strong>${r.sub ? ` · Sub: <strong>${esc(r.sub)}</strong>` : ""} <u>não ler</u>`;
+      : (chaveNome(r.owner) === chaveNome(OWNER_PAINEL)
+        ? `Vira <strong>pedido ao gerente</strong> (ele traz para você confirmar) <u>não ler</u>`
+        : `Owner: <strong>${esc(r.owner)}</strong>${r.sub ? ` · Sub: <strong>${esc(r.sub)}</strong>` : ""} <u>não ler</u>`);
   }
   $("#inCaptura").addEventListener("input", desenharPrevia);
   $("#prevCaptura").addEventListener("click", () => { capturaLiteral = !capturaLiteral; desenharPrevia(); $("#inCaptura").focus(); });
@@ -942,7 +955,10 @@
     else if (pref.owner && pref.owner !== SEM_OWNER) item.owner = pref.owner;
     if (pref.area) item.area = pref.area;
     if (pref.local) item.local = pref.local;
-    const res = fazer({ acao: "criar", item }, "Anotada" + (item.owner ? " em " + item.owner : "") + ". Classifique na triagem.");
+    const pedido = item.owner && chaveNome(item.owner) === chaveNome(OWNER_PAINEL);
+    const res = pedido
+      ? fazer({ acao: "criar", item }, "Pedido enviado ao gerente. Ele traz para você confirmar.", () => desfazerPedido(item.titulo))
+      : fazer({ acao: "criar", item }, "Anotada" + (item.owner ? " em " + item.owner : "") + ". Classifique na triagem.");
     if (res.ok) { inp.value = ""; capturaLiteral = false; desenharPrevia(); }
   });
 

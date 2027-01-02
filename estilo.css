@@ -233,6 +233,7 @@ body.largo .topo, body.largo .captura, body.largo .filtros, body.largo .previa {
 .aviso-painel[hidden] { display: none; }
 .ponte-info { margin: 2px 0 6px; }
 .chip.painel { background: var(--pri-suave); color: var(--pri); font-weight: 600; }
+.lembrete { background: var(--hoje-bg); color: var(--hoje); border-radius: 10px; padding: 8px 12px; font-size: .85rem; margin: 6px 0; }
 .chip.central { background: var(--hoje-bg); color: var(--hoje); font-weight: 600; }
 .dlg textarea[readonly], .dlg input[readonly] { opacity: .75; }
 .dlg label[hidden] { display: none; }

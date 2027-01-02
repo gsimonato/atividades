@@ -5,7 +5,7 @@
 // a planilha é o api.js.
 // ════════════════════════════════════════════════════════════════
 
-const ATIV_VERSAO = "0.4.0";
+const ATIV_VERSAO = "0.5.0";
 
 const BALDES  = ["entrada", "agora", "semana", "depois", "algum_dia", "aguardando"];
 const AREAS   = ["empresa", "pessoal", "estudos"];
@@ -316,10 +316,19 @@ function criar(estado, dados, ctx, opts) {
     item.estado = fechadoComo;
     item.concluido_em = fechadoEm;
     if (fechadoComo === "solto") item.motivo = motivoFechado;
+  } else if (ehPedido(item)) {
+    // 0.5.0: "GERENTE: …" é um pedido do GS ao gerente (lembrete a confirmar). Vira recado e sai das listas.
+    item.estado = "feito";
+    item.concluido_em = ts;
+    registrarAcao(estado, item, "pedido", (item.sub ? item.sub + ": " : "") + item.titulo, ctx);
   }
   estado.itens.push(item);
   estado.alterados.add(id);
   return item;
+}
+
+function ehPedido(item) {
+  return item.origem !== "painel" && !!item.owner && chaveNome(item.owner) === chaveNome(OWNER_PAINEL);
 }
 
 function atualizar(estado, id, campos, ctx, opts) {
@@ -393,6 +402,8 @@ function reabrir(estado, id, ctx) {
     if (!item.central) throw erroAtiv("do_painel", "Fechado pelo gerente no painel: ele reabre sozinho se voltar para lá.");
     registrarAcao(estado, item, "desfez", item.central, ctx);
     item.motivo = "";
+  } else if (item.central) {
+    registrarAcao(estado, item, "desfez", item.central, ctx);      // pedido cancelado: fica como anotação do GS
   }
   item.estado = "aberto";
   item.ordem = fimDoBalde(estado, "entrada", id);
@@ -515,6 +526,34 @@ function sincronizarPainel(estado, dados, ctx) {
   return r;
 }
 
+// Respostas do GS ainda sem o "respondi" na conversa do gerente (pela app ou escritas no RESPOSTAS.md).
+function respostasPendentes(estado) {
+  return estado.itens.filter(i => ehDoPainel(i) && i.estado === "aberto" &&
+    (/^resposta/.test(i.central || "") || /falta dizer "respondi"/.test(i.titulo || "")));
+}
+
+// 0.5.0: "como estamos?" toda semana, na triagem. Nasce de segunda a quarta, uma vez por semana (id fixo).
+function garantirRevisaoSemanal(estado, ctx) {
+  const hoje = dataISO(ctx.agora);
+  const seg = segundaDaSemana(hoje);
+  if (diasEntre(seg, hoje) > 2) return null;
+  const id = "semana-" + seg;
+  if (estado.itens.some(i => i.id === id)) return null;
+  const pend = respostasPendentes(estado).map(i => "Nº " + i.ref);
+  const ts = ctx.agora.toISOString();
+  const campos = { owner: OWNER_PAINEL, sub: "como estamos?" };
+  canonizar(estado, campos, null, "");
+  const item = normalizarItem(Object.assign(campos, {
+    id, area: "empresa", balde: "entrada", origem: "app", estado: "aberto",
+    titulo: "Perguntar ao gerente \"como estamos?\" e revisar a semana: Triagem, Agora e Esta semana." +
+      (pend.length ? "\nRespostas suas esperando o \"respondi\": " + pend.join(", ") + "." : ""),
+    criado_em: ts, atualizado_em: ts, balde_desde: hoje, ordem: fimDoBalde(estado, "entrada", null),
+  }));
+  estado.itens.push(item);
+  estado.alterados.add(id);
+  return item;
+}
+
 // Texto rápido → {owner, sub, descricao}.  "1480 / 4º pav: conferir furos"
 // Só lê o prefixo se tiver até 40 caracteres, sem quebra de linha, e não for hora ("14:30") nem URL.
 function lerCaptura(texto) {
@@ -572,5 +611,6 @@ if (typeof module !== "undefined") {
     motivoTriagem, statusPrazo, listar, aplicarOp, processarLote,
     ordemEfetiva, lerCaptura, listarOwners, chaveNome,
     sincronizarPainel, ehDoPainel, OWNER_PAINEL, responder,
+    ehPedido, respostasPendentes, garantirRevisaoSemanal,
   };
 }
